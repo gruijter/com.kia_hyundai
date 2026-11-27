@@ -85,6 +85,22 @@ function serverClockMs(time) {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
 }
 
+// The EU server's own clock (vehicleStatus.time, /location/park time) is
+// Europe/Berlin, upstream KiaUvoApiEU.data_timezone. CCS2 Date is UTC with
+// milliseconds (YYYYMMDDHHmmss.mmm); this converts it to that server clock as
+// YYYYMMDDHHmmss, so both read shapes give comparable times. Null when absent
+// or malformed.
+const EU_SERVER_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+function ccs2DateToEuServerTime(date) {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.\d+)?$/.exec(String(date || ''));
+  if (!m) return null;
+  const utc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])));
+  const part = Object.fromEntries(EU_SERVER_TIME_FORMAT.formatToParts(utc).map(({ type, value }) => [type, value]));
+  return `${part.year}${part.month}${part.day}${part.hour}${part.minute}${part.second}`;
+}
+
 // Battery state of health, or undefined when it isn't a real reading: cars
 // that don't report it send 0, some send 255 (upstream #1421).
 function normalizeBatterySoh(value) {
@@ -925,16 +941,15 @@ class CarDevice extends Homey.Device {
       // The reverse can happen too: a status update without a new fix. Fix age
       // alone can't show that (a parked car's fix is legitimately old while its
       // status keeps updating, e.g. when charging), but an odometer that moved
-      // on since the fix was first seen can. Only the cached legacy status
-      // carries the odometer — the forced /status response doesn't.
+      // on since the fix was first seen can. Only the cached status carries
+      // the odometer (since #1564 the CCS2 tree, see legacyFixInfo()) — the
+      // forced /status response doesn't.
       //
       // Either way, force one refresh per fix and per cause; remembering the
       // fix keeps a refresh that doesn't fix things from repeating every poll.
       // Separate memos, as both can hit the same fix: parked without a status
       // update, then driven off again without a new fix.
-      const locTime = fullStatus.vehicleLocation?.time;
-      const stsTime = fullStatus.vehicleStatus?.time;
-      const odo = fullStatus.odometer?.value;
+      const { locTime, stsTime, odo } = this.legacyFixInfo(fullStatus);
       const odoValid = typeof odo === 'number' && odo > 0; // 0 is a known glitch, see measure_odo repair above
       if (locTime && odoValid && locTime !== this.fixSeen?.time) this.fixSeen = { time: locTime, odo };
       if (!refresh && !this.pollMode && batSoCGood && locTime) {
@@ -1274,8 +1289,16 @@ class CarDevice extends Homey.Device {
         targetTemp = Number(targetTemp);
       }
       if (typeof targetTemp === 'number' && targetTempUnit === 1) targetTemp = convert.fahrenheitToCelsius(targetTemp);
-      map.climate_control = !(targetTemp === 'OFF');
-      map.target_temperature = targetTemp === 'OFF' ? this.getCapabilityValue('target_temperature') : targetTemp;
+      // Climate on/off as upstream's CCS2 parser: the blower level. The set
+      // point alone can't tell: non-CCS2 cars read via CCS2 (EU, #1564) report
+      // one ("15.0", "LO") with climate off. Without a blower field, fall back
+      // to the set point being "OFF".
+      const blower = sts?.Cabin?.HVAC?.Row1?.Driver?.Blower?.SpeedLevel;
+      map.climate_control = typeof blower === 'number' ? blower > 0 : !(targetTemp === 'OFF');
+      // Keep the last set point while climate is off, or when it isn't a
+      // number ("OFF", "LO", "HI").
+      map.target_temperature = (map.climate_control && typeof targetTemp === 'number')
+        ? targetTemp : this.getCapabilityValue('target_temperature');
       map.defrost = !!sts?.Body?.Windshield?.Front?.Defog?.State || !!sts?.Body?.Windshield?.Rear?.Defog?.State;
 
       // Check doors
@@ -1355,7 +1378,9 @@ class CarDevice extends Homey.Device {
         ...((map.measure_battery < this.settings.EVbatteryAlarmLevel) ? ['ev'] : []),
       ];
       map['alarm_bat'] = this.batteryAlarmParts.length > 0;
-      map.Date = sts.Date;
+      // EU: on the server clock, like the legacy status time a forced refresh
+      // of a non-CCS2 car returns, so the two read shapes compare (#1564).
+      map.Date = this.settings.region === 'EU' ? (ccs2DateToEuServerTime(sts.Date) ?? sts.Date) : sts.Date;
     }
     return map;
   }
@@ -1558,8 +1583,7 @@ class CarDevice extends Homey.Device {
   // it changing. Patches status.vehicleLocation.coord in place, before
   // mapStatus() derives location, address and distance from it.
   guardLegacyLocation(status) {
-    const coord = status.vehicleLocation?.coord;
-    const odo = status.odometer?.value;
+    const { coord, odo } = this.legacyFixInfo(status);
     if (!coord?.lat || !coord?.lon || typeof odo !== 'number' || odo <= 0) return;
     const prev = this.lastFix;
     let fix = coord;
@@ -1575,8 +1599,36 @@ class CarDevice extends Homey.Device {
         fix = { lat: alt.lat, lon: alt.lon };
       }
     }
-    status.vehicleLocation.coord = { ...coord, lat: fix.lat, lon: fix.lon };
+    if (status.vehicleLocation?.coord) {
+      status.vehicleLocation.coord = { ...coord, lat: fix.lat, lon: fix.lon };
+    } else {
+      status.Location.GeoCoord = { ...status.Location.GeoCoord, Latitude: fix.lat, Longitude: fix.lon };
+    }
     this.lastFix = { lat: fix.lat, lon: fix.lon, odo };
+  }
+
+  // Fix time, status time, odometer and coordinates of a non-CCS2 EU car, for
+  // doPoll()'s park-fix checks and guardLegacyLocation(). Its cached read is
+  // the CCS2 tree since #1564 (Location.ParkTime from /location/park, Date
+  // converted to the server clock), a forced refresh the legacy shape. Empty
+  // for CCS2 cars: these checks were built for, and only seen on, non-CCS2 cars.
+  legacyFixInfo(status) {
+    if (this.vehicleConfig?.ccuCCS2ProtocolSupport || !status) return {};
+    if (status.vehicleStatus || status.vehicleLocation) {
+      return {
+        locTime: status.vehicleLocation?.time,
+        stsTime: status.vehicleStatus?.time,
+        odo: status.odometer?.value,
+        coord: status.vehicleLocation?.coord,
+      };
+    }
+    const geo = status.Location?.GeoCoord;
+    return {
+      locTime: status.Location?.ParkTime,
+      stsTime: ccs2DateToEuServerTime(status.Date) ?? undefined,
+      odo: status.Drivetrain?.Odometer,
+      coord: geo ? { lat: geo.Latitude, lon: geo.Longitude } : undefined,
+    };
   }
 
   isMoving(info) {
