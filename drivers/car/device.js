@@ -1076,7 +1076,18 @@ class CarDevice extends Homey.Device {
         evChargingState = 'plugged_out';
       }
       map.climate_control = sts.airCtrlOn;
-      map.target_temperature = sts.airCtrlOn ? convert.getTempFromCode(sts.airTemp.value) : this.getCapabilityValue('target_temperature');
+      map.target_temperature = this.getCapabilityValue('target_temperature');
+      if (sts.airCtrlOn) {
+        // USA reports plain °F ("72", unit 1); other regions a hex code ("14H").
+        const { value, unit } = sts.airTemp || {};
+        try {
+          map.target_temperature = (unit === 1 && !Number.isNaN(Number(value)))
+            ? convert.fahrenheitToCelsius(Number(value))
+            : convert.getTempFromCode(value);
+        } catch (error) {
+          this.log('target temperature not mapped:', error.message);
+        }
+      }
       map.locked = sts.doorLock;
       map.defrost = sts.defrost;
       map.engine = sts.engine;
