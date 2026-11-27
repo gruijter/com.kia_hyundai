@@ -64,7 +64,6 @@
       gap: 8px;
     }
 
-    /* Header */
     .header {
       display: flex;
       justify-content: space-between;
@@ -118,7 +117,6 @@
       transition: all 0.3s ease;
     }
 
-    /* Locked, but the capability's "closed and locked" is still false. */
     .status-badge.ajar {
       background-color: rgba(255, 159, 10, 0.16);
       color: var(--accent-orange);
@@ -131,7 +129,6 @@
       border-color: rgba(255, 69, 58, 0.3);
     }
 
-    /* Showcase & Car Visual */
     .showcase-area {
       position: relative;
       display: flex;
@@ -157,13 +154,6 @@
     .car-img {
       width: 72%;
       max-width: 320px;
-      /* max-height is what makes object-fit below actually do something: with
-         `height: auto` alone the element grows to the image's own aspect, so a
-         square 1000x1000 asset rendered 270px wide was 270px tall inside a
-         112px overflow:hidden band and lost ~79px off the top and bottom. The
-         low EV6 happened to survive that crop; the taller Ioniq 5 lost its
-         roof. Uploaded photos can be any shape at all, so the fit has to be
-         guaranteed rather than lucky. */
       max-height: 100%;
       height: auto;
       object-fit: contain;
@@ -171,15 +161,12 @@
       transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
 
-    /* Guarded like every other :hover here — see .photo-btn below. Untouched
-       this left the car permanently scaled up after a tap anywhere on it. */
     @media (hover: hover) {
       .car-img:hover {
         transform: scale(1.02);
       }
     }
 
-    /* Photo controls, overlaid on the car image */
     .photo-tools {
       position: absolute;
       top: 4px;
@@ -202,18 +189,11 @@
       outline: none;
       background: var(--glass-bg);
       color: var(--text-muted);
-      /* Deliberately low-contrast: this is a rarely-used affordance sitting on
-         top of the widget's hero image, so it should not compete with it. */
       opacity: 0.45;
       -webkit-tap-highlight-color: transparent;
       transition: opacity 0.2s ease, transform 0.2s ease, color 0.2s ease;
     }
 
-    /* Every :hover in this file is guarded this way. On Android's webview a tap
-       leaves :hover applied until something else is tapped: here that left the
-       icon just used white and full-opacity beside its still-muted neighbour.
-       Touch devices report `hover: none` and skip these rules entirely, while
-       the desktop web app still gets real hover feedback. */
     @media (hover: hover) {
       .photo-btn:hover {
         opacity: 1;
@@ -244,7 +224,6 @@
       50% { opacity: 1; }
     }
 
-    /* Inline Refresh Button in Footer */
     .refresh-btn {
       width: 22px;
       height: 22px;
@@ -282,7 +261,6 @@
       100% { transform: rotate(360deg); }
     }
 
-    /* Battery Bar Area */
     .battery-overview {
       width: 100%;
       display: flex;
@@ -326,7 +304,6 @@
       line-height: 1;
     }
 
-    /* Charge state, centered between the SoC and the range in the same row. */
     .battery-charge-state {
       flex: 1;
       text-align: center;
@@ -340,7 +317,6 @@
       padding: 0 6px;
     }
 
-    /* The AC charge limit, as a tick on the bar at that percentage. */
     .battery-bar-target {
       position: absolute;
       top: 0;
@@ -370,8 +346,6 @@
       transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1), background 0.4s ease;
     }
 
-    /* Alerts: only rendered when a car alarm is actually on, so the widget
-       stays the same size in the normal case (see syncWidgetHeight()). */
     .alerts-row {
       display: flex;
       flex-wrap: wrap;
@@ -393,7 +367,6 @@
       white-space: nowrap;
     }
 
-    /* Kia-inspired Controls Action Bar */
     .controls-bar {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -492,7 +465,6 @@
       max-width: 100%;
     }
 
-    /* Active & Alert States for Action Buttons */
     .action-btn.state-active-green {
       background: rgba(52, 199, 89, 0.16);
       border-color: rgba(52, 199, 89, 0.38);
@@ -529,7 +501,6 @@
       color: var(--accent-red);
     }
 
-    /* Footer: single clean line with Location on left and Sync timestamp on right */
     .footer {
       display: flex;
       justify-content: space-between;
@@ -590,7 +561,6 @@
   </div>
 
   <div id="widget-container" class="widget-container">
-    <!-- Header: Vehicle Name & Odometer (left), Status pill (right) -->
     <header class="header">
       <div class="car-meta">
         <div id="car-name" class="car-name">CAR</div>
@@ -603,7 +573,6 @@
       </div>
     </header>
 
-    <!-- Showcase Car Visual -->
     <section class="showcase-area">
       <div class="car-image-wrapper">
         <img id="car-img" class="car-img" alt="Car" src="" />
@@ -623,13 +592,10 @@
             </svg>
           </button>
         </div>
-        <!-- Whether tapping this actually opens a picker depends on the host
-             webview implementing a file chooser; see uploadCarImage() below. -->
         <input id="photo-input" type="file" accept="image/*" hidden />
       </div>
     </section>
 
-    <!-- Battery Overview -->
     <section class="battery-overview" id="battery-overview">
       <div class="battery-header">
         <div class="battery-main-val" id="battery-soc">
@@ -648,12 +614,9 @@
       </div>
     </section>
 
-    <!-- Car alarms; empty and hidden unless one is active -->
     <section class="alerts-row" id="alerts-row" hidden></section>
 
-    <!-- Kia-inspired Quick Actions Controls Bar -->
     <section class="controls-bar" id="controls-bar">
-      <!-- Control 1: Charge Start / Stop -->
       <button id="btn-charge" class="action-btn" type="button" aria-label="Charge">
         <div class="action-icon-wrapper">
           <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -665,7 +628,6 @@
         <span class="action-state" id="state-btn-charge">--</span>
       </button>
 
-      <!-- Control 2: Lock / Unlock -->
       <button id="btn-lock" class="action-btn" type="button" aria-label="Lock / Unlock">
         <div class="action-icon-wrapper">
           <svg class="action-icon" id="icon-lock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -679,7 +641,6 @@
         <span class="action-state" id="state-btn-lock">--</span>
       </button>
 
-      <!-- Control 3: A/C On / Off -->
       <button id="btn-climate" class="action-btn" type="button" aria-label="Climate A/C">
         <div class="action-icon-wrapper">
           <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -695,7 +656,6 @@
         <span class="action-state" id="state-btn-climate">--</span>
       </button>
 
-      <!-- Control 4: Defrost On / Off -->
       <button id="btn-defrost" class="action-btn" type="button" aria-label="Defrost">
         <div class="action-icon-wrapper">
           <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -711,7 +671,6 @@
       </button>
     </section>
 
-    <!-- Footer: Location on left, Sync timestamp + refresh on right -->
     <footer class="footer">
       <div class="footer-location" id="footer-location" style="display: none;">
         <span>📍</span>
@@ -733,21 +692,17 @@
 
   <script>
     function onHomeyReady(Homey) {
-      // The height declared in widget.compose.json; the alerts row is the only
-      // thing that changes it (see syncWidgetHeight).
       var BASE_HEIGHT = 440;
       var lastHeight = BASE_HEIGHT;
 
       Homey.ready({ height: BASE_HEIGHT });
 
-      // Only grow while an alert is actually shown, and only when the number
-      // changes - this runs on every 30s poll.
       function syncWidgetHeight(alertsEl) {
         var extra = alertsEl.hidden ? 0 : alertsEl.offsetHeight + 10;
         var wanted = BASE_HEIGHT + extra;
         if (wanted === lastHeight || typeof Homey.setHeight !== 'function') return;
         lastHeight = wanted;
-        Homey.setHeight(wanted).catch(function() { /* host may refuse; the row still renders */ });
+        Homey.setHeight(wanted).catch(function() { });
       }
 
       var I18N = {
@@ -1384,7 +1339,6 @@
         document.documentElement.dir = 'rtl';
       }
 
-      // Initialize static localized labels
       document.getElementById('lbl-updated').innerText = t.updated;
       document.getElementById('empty-msg').innerText = t.noCar;
 
@@ -1460,11 +1414,9 @@
         if (emptyEl) emptyEl.classList.remove('active');
         if (containerEl) containerEl.style.display = 'flex';
 
-        // Vehicle Name
         var carNameEl = document.getElementById('car-name');
         if (carNameEl) carNameEl.innerText = (data.name || t.car).toUpperCase();
 
-        // Subtitle: Odometer reading (e.g. 116.528 km) - replaces duplicate locked status
         var carSubEl = document.getElementById('car-sub-text');
         if (carSubEl) {
           if (typeof data.measure_odo === 'number' && !isNaN(data.measure_odo) && data.measure_odo > 0) {
@@ -1476,24 +1428,16 @@
           }
         }
 
-        // Status pill (top right)
         var badgeEl = document.getElementById('status-badge');
         var badgeTextEl = document.getElementById('status-badge-text');
 
-        badgeEl.className = 'status-badge'; // reset classes
+        badgeEl.className = 'status-badge';
 
         var isEV = Boolean(data.is_ev);
         var isCharging = isEV && (data.ev_charging_state === 'plugged_in_charging' || (data.charge && isEV));
         var isLocked = getIsLocked(data);
 
-        // The pill is the lock/closed state, always - charging, plugged-in and
-        // the charge goal have their own place in the battery row now, and a
-        // charging car used to hide whether it was even locked.
         if (isLocked && data.closed_locked === false) {
-          // Locked but not fully closed - the exact case the `closed_locked`
-          // capability calls false while `locked` is true. Naming the part beats
-          // a yes/no, but only while there is one: with several open, the pill
-          // has no room to list them.
           var openParts = Array.isArray(data.open_parts) ? data.open_parts : [];
           var partLabels = {
             door: t.doorOpen,
@@ -1511,7 +1455,6 @@
           badgeTextEl.innerText = '🔓 ' + t.unlocked;
         }
 
-        // Car Image
         var carImgEl = document.getElementById('car-img');
         if (carImgEl) {
           var settings = (typeof Homey.getSettings === 'function' ? Homey.getSettings() : {}) || {};
@@ -1525,9 +1468,6 @@
             }
           };
 
-          // An uploaded photo is the most deliberate, most recent choice, so it
-          // outranks the imageUrl setting; the shipped image is the last resort
-          // and also what onerror above falls back to.
           if (uploadedImg) {
             carImgEl.src = uploadedImg;
           } else if (customUrl) {
@@ -1539,15 +1479,12 @@
           if (photoResetEl) photoResetEl.hidden = !uploadedImg;
         }
 
-        // Battery & Range Hero
         var battOverview = document.getElementById('battery-overview');
         var battVal = data.measure_battery;
         var battEl = document.getElementById('battery-val');
         var battBarEl = document.getElementById('battery-bar');
         var rangeHeroEl = document.getElementById('range-hero-val');
 
-        // An ICE car has no state of charge, but its range (fuel DTE) is real -
-        // so the row stays, without the percentage and the bar.
         var socEl = document.getElementById('battery-soc');
         var trackEl = document.getElementById('battery-bar-track');
         if (socEl) socEl.style.display = isEV ? 'flex' : 'none';
@@ -1579,9 +1516,6 @@
           rangeHeroEl.innerText = '--';
         }
 
-        // Charge state (centered in the same row) and the AC charge limit as a
-        // tick on the bar. The state pill top-right only ever shows charging or
-        // plugged-in; paused/discharging/unplugged are only visible here.
         var chargeStateEl = document.getElementById('charge-state');
         var targetEl = document.getElementById('battery-bar-target');
         var stateLabels = {
@@ -1591,28 +1525,15 @@
           plugged_in_discharging: t.discharging,
           plugged_out: t.notPluggedIn,
         };
-        // Which limit applies depends on the plug: DC (fast) charging stops at
-        // charge_target_fast, AC at charge_target_slow. Unplugged there is no
-        // answer, so the bar keeps marking the AC limit - that is the one that
-        // applies when the car is next plugged in at home.
         var chargeGoalSource = data.charge_plug_type === 'dc' ? data.charge_target_fast : data.charge_target_slow;
-        // Capability holds the limit as a string ('80'); absent on non-EVs and
-        // on cars whose API never reported a targetSOClist.
         var chargeGoal = parseInt(chargeGoalSource, 10);
         var hasGoal = isEV && !isNaN(chargeGoal) && chargeGoal > 0 && chargeGoal <= 100;
         var stateLabel = isEV ? stateLabels[data.ev_charging_state] : null;
-        // `charge` is the app's own charging flag; it can be true while the enum
-        // still reports the previous state, so treat it as charging too.
         if (!stateLabel && isCharging) stateLabel = t.charging;
 
         if (stateLabel) {
-          // The pill used to carry the live charging power; this row is the only
-          // place left for it.
           var pwr = data['measure_power.charge'];
           if (isCharging && pwr && pwr > 0) stateLabel = '\u26a1 ' + pwr.toFixed(1) + ' kW';
-          // Only while actually charging: "Plugged in \u2192 90%" reads as if the car
-          // were on its way there, when it is sitting still. The bar's tick keeps
-          // showing the goal in every state.
           chargeStateEl.innerText = (isCharging && hasGoal) ? stateLabel + ' \u2192 ' + chargeGoal + '%' : stateLabel;
           chargeStateEl.hidden = false;
         } else {
@@ -1628,8 +1549,6 @@
           targetEl.style.display = 'none';
         }
 
-        // Car alarms. A capability the car never reports comes through as null,
-        // which is not an alarm - only `true` is.
         var alertsEl = document.getElementById('alerts-row');
         var batParts = Array.isArray(data.battery_alarm_parts) ? data.battery_alarm_parts : [];
         var alarms = [
@@ -1651,20 +1570,15 @@
         alertsEl.hidden = alarms.length === 0;
         syncWidgetHeight(alertsEl);
 
-        // Action Controls Update
-        // Two buttons are conditional: charge (EV only) and lock (dropped when
-        // the car's 'disable door/window control' setting is on), so the bar's
-        // column count is counted rather than hardcoded.
         var controlsBar = document.getElementById('controls-bar');
         var btnCharge = document.getElementById('btn-charge');
         var controlDisabled = !!(data && data.control_disabled);
-        var visibleButtons = 2; // climate + defrost, always shown
+        var visibleButtons = 2;
         if (btnCharge) btnCharge.style.display = isEV ? 'flex' : 'none';
         if (isEV) visibleButtons += 1;
         if (!controlDisabled) visibleButtons += 1;
         if (controlsBar) controlsBar.style.gridTemplateColumns = 'repeat(' + visibleButtons + ', 1fr)';
 
-        // Button 1: Lock / Unlock
         var btnLock = document.getElementById('btn-lock');
         var lblLock = document.getElementById('lbl-btn-lock');
         var stateLock = document.getElementById('state-btn-lock');
@@ -1684,7 +1598,6 @@
           }
         }
 
-        // Button 2: Charge Start / Stop
         var stateCharge = document.getElementById('state-btn-charge');
         if (btnCharge && stateCharge) {
           btnCharge.classList.remove('state-active-green');
@@ -1696,7 +1609,6 @@
           }
         }
 
-        // Button 3: Climate A/C On / Off
         var btnClimate = document.getElementById('btn-climate');
         var stateClimate = document.getElementById('state-btn-climate');
         if (btnClimate && stateClimate) {
@@ -1710,7 +1622,6 @@
           }
         }
 
-        // Button 4: Defrost On / Off
         var btnDefrost = document.getElementById('btn-defrost');
         var stateDefrost = document.getElementById('state-btn-defrost');
         if (btnDefrost && stateDefrost) {
@@ -1723,7 +1634,6 @@
           }
         }
 
-        // Footer: Location (left) & Sync time (right)
         var locTextEl = document.getElementById('footer-loc-text');
         var footerLocEl = document.getElementById('footer-location');
         if (locTextEl && footerLocEl) {
@@ -1774,7 +1684,6 @@
           });
       }
 
-      // Attach button click listeners
       var btnLock = document.getElementById('btn-lock');
       if (btnLock) {
         btnLock.addEventListener('click', function() {
@@ -1808,13 +1717,6 @@
         });
       }
 
-      // --- Custom car photo ---------------------------------------------
-      // Picking a file goes through a plain <input type="file">. In the Homey
-      // desktop web app that is an ordinary iframe and opens the OS dialog. In
-      // the mobile app the widget runs inside a native webview, where a picker
-      // appears only if the host implements a file chooser — undocumented
-      // either way, so nothing here assumes it works: the button reports
-      // failure visibly instead of leaving the user tapping a dead control.
       var MAX_PHOTO_EDGE = 900;
       var photoInputEl = document.getElementById('photo-input');
       var photoUploadEl = document.getElementById('photo-upload');
@@ -1833,9 +1735,6 @@
         setTimeout(function() { setPhotoState('idle'); }, 4000);
       }
 
-      // Re-encodes to at most MAX_PHOTO_EDGE on the long side before upload:
-      // the result is handed back to the widget as a base64 data URI on every
-      // refresh, so a 4MB phone photo would be paid for over and over.
       function downscalePhoto(file) {
         return new Promise(function(resolve, reject) {
           var reader = new FileReader();
@@ -1852,10 +1751,6 @@
               canvas.height = h;
               var ctx = canvas.getContext('2d');
               ctx.drawImage(img, 0, 0, w, h);
-              // Car renders float on the widget's gradient, so a cut-out PNG
-              // has to stay a PNG — JPEG would flatten it onto solid black.
-              // Photographs have no alpha and are far smaller as JPEG, so the
-              // format follows the image rather than being fixed either way.
               var hasAlpha = false;
               try {
                 var pixels = ctx.getImageData(0, 0, w, h).data;
@@ -1863,7 +1758,7 @@
                   if (pixels[i] < 255) { hasAlpha = true; break; }
                 }
               } catch (e) {
-                hasAlpha = true; // couldn't inspect it; PNG loses nothing
+                hasAlpha = true;
               }
               resolve(hasAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82));
             };
@@ -1881,7 +1776,7 @@
         });
         photoInputEl.addEventListener('change', function() {
           var file = photoInputEl.files && photoInputEl.files[0];
-          photoInputEl.value = ''; // so re-picking the same file fires again
+          photoInputEl.value = '';
           if (!file) return;
           setPhotoState('busy');
           downscalePhoto(file)
