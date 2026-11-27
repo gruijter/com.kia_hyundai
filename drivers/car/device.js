@@ -577,6 +577,7 @@ class CarDevice extends Homey.Device {
       brand: this.homey.manifest.id.replace('com.', ''), // 'kia' or 'hyundai'
       logger: { log: this.log.bind(this), error: this.error.bind(this) },
       deviceAuth: this.getStoreValue('deviceAuth') || undefined, // CA / Kia US after an OTP login
+      timeZone: this.homey.clock.getTimezone(), // CA offset header
     };
     this.client = createClient(options);
 

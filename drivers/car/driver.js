@@ -177,6 +177,7 @@ module.exports = class MyDriver extends Homey.Driver {
       region: settings.region,
       logger: { log: this.log.bind(this), error: this.error.bind(this) },
       deviceAuth,
+      timeZone: this.homey.clock.getTimezone(), // CA offset header
     });
     let vehicleConfigs;
     try {
