@@ -9,8 +9,6 @@
 	<div class="homey-form-group">
 
 		<label class="homey-form-label" for="region" data-i18n="pair.region">Select your region</label>
-		<!-- Filled by loadRegions() below: which regions exist depends on the
-		     brand this app was published as (Brazil is Hyundai only). -->
 		<select class="homey-form-select" id="region"></select>
 
 		<label class="homey-form-label" for="username" data-i18n="pair.username">username</label>
@@ -28,7 +26,6 @@
 <br>
 <button class="homey-button-primary-full" id="runTest" onclick="validate()" data-i18n="pair.validate" >continue</button>
 
-<!-- Only shown when a CA / Kia US login answers with an OTP challenge. -->
 <form class="homey-form" id="otpForm" style="display: none;">
 	<fieldset class="homey-form-fieldset">
 		<legend class="homey-form-legend" data-i18n="pair.otp_title"></legend>
@@ -77,7 +74,6 @@ async function validate() {
       password,
       pin,
     };
-    // Continue to back-end, pass along data
     Homey.showLoadingOverlay();
     const result = await Homey.emit('validate', settings);
     if (result && result.otp) {
@@ -132,16 +128,12 @@ async function verifyOtp() {
   }
 }
 
-// The driver answers with the region ids its brand has a backend for
-// (lib/connect#regionsForBrand). The fallback list is what every brand
-// supports, so a failed request still leaves a usable picker.
 async function loadRegions() {
   let regions = ['EU', 'US', 'CA', 'AU', 'CN'];
   try {
     const supported = await Homey.emit('regions');
     if (Array.isArray(supported) && supported.length) regions = supported;
   } catch (error) {
-    // keep the fallback list
   }
   const select = document.getElementById('region');
   select.innerHTML = '';
@@ -155,9 +147,5 @@ async function loadRegions() {
 }
 
 $(document).ready(loadRegions);
-
-// $(document).ready(async () => {
-//   Homey.setTitle(Homey.__('pair.start'));
-// });
 
 </script>

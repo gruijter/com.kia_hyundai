@@ -94,5 +94,8 @@
   },
   "2.7.1": {
     "en": "Fixed EU login failure."
+  },
+  "2.8.0": {
+    "en": "Fixed commands and status for many regions and models. Fixed charging and plug state. Ignore stale location and invalid values."
   }
 }

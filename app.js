@@ -29,7 +29,6 @@ module.exports = class MyApp extends Homey.App {
   }
 
   registerFlowListeners() {
-    // action cards
     const forcePoll = this.homey.flow.getActionCard('force_refresh');
     forcePoll.registerRunListener((args) => args.device.refreshStatus(true, 'flow'));
 
@@ -99,7 +98,6 @@ module.exports = class MyApp extends Homey.App {
     const enableDepartureSchedule2 = this.homey.flow.getActionCard('enable_departure_schedule_2');
     enableDepartureSchedule2.registerRunListener((args) => args.device.enableDepartureSchedule(2, args.state === 'on', 'flow'));
 
-    // condition cards
     const alarmBattery = this.homey.flow.getConditionCard('alarm_bat');
     alarmBattery.registerRunListener((args) => args.device.getCapabilityValue('alarm_bat'));
 
