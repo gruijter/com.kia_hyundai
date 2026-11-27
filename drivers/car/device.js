@@ -85,6 +85,22 @@ function serverClockMs(time) {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
 }
 
+// Battery state of health, or undefined when it isn't a real reading: cars
+// that don't report it send 0, some send 255 (upstream #1421).
+function normalizeBatterySoh(value) {
+  const soh = Number(value);
+  return value != null && soh > 0 && soh <= 100 ? soh : undefined;
+}
+
+// CCS2 DTE range, or null for the car's 12-bit "no reading" value 4095 and
+// out-of-range values (upstream #1609). Absent stays undefined, so the last
+// value is kept as before.
+function refineDteDistance(value) {
+  if (value == null) return undefined;
+  if (typeof value !== 'number' || value === 4095 || value < 0 || value > 4094) return null;
+  return value;
+}
+
 // Seconds to wait after a command before the queue picks up the next item —
 // the car's cloud API rejects requests sent too close together.
 const ITEM_WAIT_SECONDS = {
@@ -1129,7 +1145,7 @@ class CarDevice extends Homey.Device {
       // of nowhere and the forced-refresh guard starts refusing on "0%".
       map['measure_battery.12V'] = sts?.battery?.batSoc || this.lastStatus?.['measure_battery.12V'];
       const bat12V = map['measure_battery.12V'];
-      map['measure_battery.health'] = sts?.evStatus?.batterySoh || undefined; // 0 = not reported (upstream #1318)
+      map['measure_battery.health'] = normalizeBatterySoh(sts?.evStatus?.batterySoh);
       const rangeField = sts?.evStatus?.drvDistance?.[0]?.rangeByFuel?.totalAvailableRange;
       const rangeValue = rangeField?.value || sts?.dte?.value;
       const rangeUnit = rangeField?.value ? rangeField?.unit : sts?.dte?.unit;
@@ -1251,9 +1267,11 @@ class CarDevice extends Homey.Device {
       // Check trunk, hood, sunroof — treat an absent field (car has no sunroof,
       // or the field isn't reported) as closed rather than as open, otherwise
       // closed_locked incorrectly stays false forever on cars without one.
+      // Sunroof: only 1 is open; other codes are unknown (a PV5 without a
+      // sunroof reports 2, upstream #1458).
       const trunkClosed = [undefined, 0].includes(sts?.Body?.Trunk?.Open);
       const hoodClosed = [undefined, 0].includes(sts?.Body?.Hood?.Open);
-      const sunroofClosed = [undefined, 0].includes(sts?.Body?.Sunroof?.Glass?.Open);
+      const sunroofClosed = sts?.Body?.Sunroof?.Glass?.Open !== 1;
       map.locked = allDoorsLocked;
       map.closed_locked = allDoorsClosed && allDoorsLocked && allWindowsClosed && trunkClosed && hoodClosed && sunroofClosed;
       // Same list as closed_locked's terms, minus the lock itself, so the
@@ -1278,8 +1296,8 @@ class CarDevice extends Homey.Device {
       map['alarm_generic.key_fob_battery'] = !!sts?.Electronics?.FOB?.LowBattery;
       map['measure_battery.12V'] = sts?.Electronics?.Battery?.Level || this.lastStatus?.['measure_battery.12V']; // 0 = not measured, see legacy branch
       const ccs2Bat12V = map['measure_battery.12V'];
-      map['measure_battery.health'] = sts?.Green?.BatteryManagement?.SoH?.Ratio || undefined; // 0 = not reported (upstream #1318)
-      map.measure_range = sts?.Drivetrain?.FuelSystem?.DTE.Total;
+      map['measure_battery.health'] = normalizeBatterySoh(sts?.Green?.BatteryManagement?.SoH?.Ratio);
+      map.measure_range = refineDteDistance(sts?.Drivetrain?.FuelSystem?.DTE?.Total);
       if (typeof map.measure_range === 'number') map.measure_range = Math.round(map.measure_range * 10) / 10;
       map.measure_battery = sts?.Green?.BatteryManagement?.BatteryRemain.Ratio;
       map.charge = charge;
