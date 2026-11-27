@@ -123,9 +123,9 @@ The code carries no inline comments; this file is where the "why" lives.
 - Forced refresh: always in engine-on poll mode (`pollMode`); otherwise only when
   the 12 V battery is above `batteryAlarmLevel` and either asked for once or
   the forced interval has passed. That interval is `pollIntervalForced` minutes,
-  stretched to at least 24 min × (`pollIntervalForced` / 5) × the 12 V
-  battery level fraction (50 % when unknown). The old comment there said "max. 24 hrs";
-  the code computes minutes.
+  stretched to at least 24 h × (`pollIntervalForced` / 5) × the 12 V
+  battery level fraction (50 % when unknown): 24 h at the 5 min setting with a
+  full battery.
 - A `null` status means `VehicleManager` skipped a disabled car (Hyundai USA
   cancelled enrollment): stop and reset `refresh_status`.
 - Legacy car without a location in the status: fetch it via `getLocation()`,

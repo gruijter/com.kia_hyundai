@@ -531,7 +531,7 @@ class CarDevice extends Homey.Device {
       const batSoc = this.getCapabilityValue('measure_battery.12V');
       const forcePollInterval = this.settings.pollIntervalForced
         && (this.settings.pollIntervalForced * 60 * 1000) < (Date.now() - this.lastRefresh)
-        && (Date.now() - this.lastRefresh) > 1000 * 60 * 24 * (this.settings.pollIntervalForced / 5) * ((batSoc || 50) / 100);
+        && (Date.now() - this.lastRefresh) > 1000 * 60 * 60 * 24 * (this.settings.pollIntervalForced / 5) * ((batSoc || 50) / 100);
       const batSoCGood = this.lastStatus?.['measure_battery.12V'] > this.settings.batteryAlarmLevel;
       const refresh = this.pollMode
         || (batSoCGood && (forceOnce || forcePollInterval));
