@@ -1218,8 +1218,12 @@ class CarDevice extends Homey.Device {
         fuelEconomy = kmToMi(fuelEconomy);
       }
       map['meter_power.fuel_economy'] = fuelEconomy;
-      const charge = !!sts?.Green?.ChargingInformation?.Charging?.RemainTime;
-      let charger = sts?.Green?.ChargingInformation?.ConnectorFastening?.State; // 0=none 1=fast 2=slow/normal
+      // Charging.State 0 or a disconnected connector block a stale RemainTime
+      // (upstream #1581).
+      const chargingInfo = sts?.Green?.ChargingInformation;
+      const charge = chargingInfo?.Charging?.State !== 0 && chargingInfo?.ConnectorFastening?.State !== 0
+        && !!chargingInfo?.Charging?.RemainTime;
+      let charger = chargingInfo?.ConnectorFastening?.State; // 0=none 1=fast 2=slow/normal
       // Same 0/1/2 convention this branch already assumes for the state itself;
       // only ever seen as 0 in the CCS2 fixtures, so 1=dc/2=ac is inherited
       // from the legacy branch, not separately confirmed against a live car.
