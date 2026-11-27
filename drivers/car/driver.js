@@ -302,7 +302,7 @@ module.exports = class MyDriver extends Homey.Driver {
       region: credentials.region,
       language,
       // pollInterval,
-      nameOrg: vehicleConfig.name,
+      nameOrg: vehicleConfig.model || vehicleConfig.name,
       idOrg: vehicleConfig.id,
       vin: vehicleConfig.vin,
       // regDate/nickname only come with the EU-type and BR vehicle lists;
