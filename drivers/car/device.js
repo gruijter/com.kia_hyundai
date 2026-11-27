@@ -805,6 +805,11 @@ class CarDevice extends Homey.Device {
       // The call above can outlive the device (deletion, app unload); anything
       // below writes capabilities, the store or flow triggers.
       if (this.destroyed) return;
+      // null: VehicleManager skipped a disabled vehicle (cancelled enrollment).
+      if (!fullStatus) {
+        this.setCapability('refresh_status', false).catch((error) => this.error(error));
+        return;
+      }
 
       // CCS2 status always includes Location inline; legacy (non-ccuCCS2)
       // vehicles sometimes don't — fetch it separately when missing.
