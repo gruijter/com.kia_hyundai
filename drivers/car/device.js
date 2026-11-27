@@ -1410,6 +1410,18 @@ class CarDevice extends Homey.Device {
 
     if (r.kind === 'legacy') {
       const d = r.data;
+      // Each slot carries its own reservFatcSet (upstream #1343; live
+      // 2026-11-27 on an e-Niro: 14H vs 00H), so keep each slot's climate
+      // instead of writing slot 1's over slot 2.
+      const fatcTemp = (fatc) => {
+        try {
+          const celsius = convert.getTempFromCode(fatc?.airTemp?.value);
+          if (typeof celsius === 'number') return celsius;
+        } catch (error) {
+          this.log('departure preheat temp out of range, using 21', error.message);
+        }
+        return 21;
+      };
       const slot = (detail) => {
         const day = Array.isArray(detail?.reservInfo?.day) ? detail.reservInfo.day : [];
         return {
@@ -1419,16 +1431,17 @@ class CarDevice extends Homey.Device {
           // A never-configured slot reports day: [9] + a sentinel time — not a
           // real schedule to turn on. A configured one has weekdays in 0-6.
           configured: day.some((d) => d >= 0 && d <= 6),
+          // Absent: left out, so scheduleChargingAndClimate falls back to
+          // the top-level (slot 1) set.
+          ...(detail?.reservFatcSet && {
+            climateEnabled: detail.reservFatcSet.airCtrl === 1,
+            temperature: fatcTemp(detail.reservFatcSet),
+            defrost: !!detail.reservFatcSet.defrost,
+          }),
         };
       };
       const fatc = d.reservChargeInfo?.reservChargeInfoDetail?.reservFatcSet;
-      let temperature = 21;
-      try {
-        const celsius = convert.getTempFromCode(fatc?.airTemp?.value);
-        if (typeof celsius === 'number') temperature = celsius;
-      } catch (error) {
-        this.log('departure preheat temp out of range, using 21', error.message);
-      }
+      const temperature = fatcTemp(fatc);
       const op = d.offpeakPowerInfo?.offPeakPowerTime1;
       return {
         firstDeparture: slot(d.reservChargeInfo?.reservChargeInfoDetail),
@@ -1452,28 +1465,42 @@ class CarDevice extends Homey.Device {
     // CCS2 (Green.Reservation)
     const dep = r.data.Departure;
     if (!dep) return null;
-    const slot = (s) => {
+    // Per-departure climate (upstream #1343): Schedule1.Climate or
+    // Departure.Climate for slot 1, Schedule2.Climate for slot 2, whose
+    // activation sits on Schedule2.Activation. Live 2026-11-27 on an EV6:
+    // 24.0 vs 21.5, so slot 1's set must not be written over slot 2.
+    const temperature = (c) => {
+      const t = Number(c?.Temperature);
+      return Number.isFinite(t) && t > 0 ? t : 21;
+    };
+    const slot = (s, climate, activation) => {
       const days = ccs2DepartureDays(s);
       return {
         enabled: s?.Enable === 1 || s?.Enable === true,
         days,
         time: asHHMM(ccs2ReservationTimeOrNone(s?.Hour, s?.Min)),
         configured: days.length > 0,
+        // Absent: left out, so scheduleChargingAndClimate falls back to the
+        // top-level (slot 1) set.
+        ...(climate && {
+          climateEnabled: (activation ?? climate.Activation) === 1,
+          temperature: temperature(climate),
+          defrost: climate.Defrost === 1,
+        }),
       };
     };
-    const clim = dep.Climate || {};
-    const temp = Number(clim.Temperature);
+    const clim = dep.Schedule1?.Climate || dep.Climate || {};
     const op = r.data.OffPeakTime || {};
     const opHHMM = (h, m) => ((Number.isInteger(h) && h >= 0 && h <= 23) ? `${pad(h)}:${pad(m || 0)}` : '00:00');
     return {
-      firstDeparture: slot(dep.Schedule1),
-      secondDeparture: slot(dep.Schedule2),
+      firstDeparture: slot(dep.Schedule1, clim),
+      secondDeparture: slot(dep.Schedule2, dep.Schedule2?.Climate, dep.Schedule2?.Activation),
       chargingEnabled: op.Mode === 2 || op.Mode === 3,
       offPeakChargeOnlyEnabled: op.Mode === 3,
       offPeakStartTime: opHHMM(op.StartHour, op.StartMin),
       offPeakEndTime: opHHMM(op.EndHour, op.EndMin),
       climateEnabled: clim.Activation === 1,
-      temperature: Number.isFinite(temp) && temp > 0 ? temp : 21,
+      temperature: temperature(clim),
       temperatureUnit: clim.TemperatureUnit ?? 0,
       defrost: clim.Defrost === 1,
     };
