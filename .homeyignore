@@ -12,3 +12,7 @@ AGENTS.md
 # versa - 4MB of a 7.4MB bundle.
 /tools/
 /brand/
+# Repo docs, never read at runtime.
+/CODE_OF_CONDUCT.md
+/CONTRIBUTING.md
+/lib/connect/NAMING.md
