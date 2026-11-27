@@ -507,12 +507,26 @@ class CarDevice extends Homey.Device {
     };
   }
 
+  // Since upstream #1585 the EU-type legacy climate command (non-CCS2 cars in
+  // EU/AU/NZ) sends steering-wheel and seat levels whenever they are passed,
+  // and a 2019 e-Niro rejects that with 5031 even when all are 0 (live
+  // 2026-11-27). Home Assistant passes them only when the user sets them, so
+  // leave them out here for those cars, as HA does by default.
+  climateArgs(args) {
+    const legacyType1 = ['EU', 'AU', 'NZ'].includes(this.settings.region) && !this.vehicleConfig?.ccuCCS2ProtocolSupport;
+    if (!legacyType1 || !args) return args;
+    const {
+      steeringWheel, frontLeftSeat, frontRightSeat, rearLeftSeat, rearRightSeat, ...rest
+    } = args;
+    return rest;
+  }
+
   // dispatches a queued command straight to the VehicleManager (this.client)
   // for the paired vehicle (this.vehicleConfig) — see ../../lib/connect/NAMING.md.
   runCommand(command, args) {
     const vc = this.vehicleConfig;
     switch (command) {
-      case 'start': return this.client.startClimate(vc, args);
+      case 'start': return this.client.startClimate(vc, this.climateArgs(args));
       case 'stop': return this.client.stopClimate(vc);
       case 'lock': return this.client.lock(vc);
       case 'unlock': return this.client.unlock(vc);

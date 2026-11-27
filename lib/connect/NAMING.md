@@ -221,7 +221,6 @@ ported, with the reason, so the next diff doesn't re-open them:
 | #1350 Genesis Australia auth | Neither app supports Genesis. |
 | #1378 Hyundai USA per-tire pressures | New feature; the app only exposes `alarm_tire_pressure`. |
 | #1359–#1376 signature/annotation/`otp_handler` refactors | No behaviour change in the port (USA `login` already takes `username, password, pin`). |
-| #1585 seat / steering-wheel options on the legacy climate endpoint | Live-tested 2026-11-27 on a non-CCS2 e-Niro: with `wheelHeating` and `seatHeaterVentCMD` in `options` (also all 0) `control/temperature` answers 503 resCode 5031; the old payload succeeds. The app always sends these options, so porting it would break climate on legacy cars. |
 | #1564 EU cached status from `/ccs2/carstatus/latest` for every car | Checked live 2026-11-27 on two flag-0 Kias (e-Niro, Niro): `/status/latest` still answers, and `mapStatus()` misreads their CCS2 tree (HVAC temperature always set, so climate reads on; `RemainTime` set while `Charging.State` 0, so charging reads on; `Date` in UTC with ms while forced refresh stays legacy; Niro `Location` 3 days old). If a user reports resCode 5031 on `/status/latest`, fall back to CCS2 on that error only. |
 
 ## Validation status per region
