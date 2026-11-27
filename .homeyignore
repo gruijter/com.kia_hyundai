@@ -16,3 +16,6 @@ AGENTS.md
 /CODE_OF_CONDUCT.md
 /CONTRIBUTING.md
 /lib/connect/NAMING.md
+# GSPA/CCI cipher tables: loaded lazily, only by the GSPA region (REGION_EUROPE_CCI),
+# which the app never selects. Remove these lines when the app starts using GSPA.
+/lib/connect/native/gspa/*.json
