@@ -1223,19 +1223,36 @@ class CarDevice extends Homey.Device {
       const chargingInfo = sts?.Green?.ChargingInformation;
       const charge = chargingInfo?.Charging?.State !== 0 && chargingInfo?.ConnectorFastening?.State !== 0
         && !!chargingInfo?.Charging?.RemainTime;
-      let charger = chargingInfo?.ConnectorFastening?.State; // 0=none 1=fast 2=slow/normal
-      // Same 0/1/2 convention this branch already assumes for the state itself;
-      // only ever seen as 0 in the CCS2 fixtures, so 1=dc/2=ac is inherited
-      // from the legacy branch, not separately confirmed against a live car.
-      this.chargePlugType = { 1: 'dc', 2: 'ac' }[charger] || null;
-      if (charger && !charge) charger += 2; // 3= fast off, 4 = slow off
+      // Plug state as upstream's _update_vehicle_properties_ccs2
+      // (#1545/#1584/#1619/#1652). ConnectorFastening.State 1 only means a
+      // cable is in, not DC: confirmed live 2026-11-27 on an EV6 charging at
+      // 1.2 kW AC with State 1. So CCS2 has no AC/DC plug type. State 0 is
+      // ambiguous on Kia (a plugged, idle connector reads 0 too); it means
+      // unplugged only when the connector lock is idle, or on a Hyundai that
+      // reports no lock state.
+      const fastening = chargingInfo?.ConnectorFastening?.State;
+      const lockState = sts?.Green?.ChargingConnector?.LockState;
+      let pluggedIn = null;
+      if (fastening === 1) {
+        pluggedIn = true;
+      } else if (fastening === 0 && lockState === 0) {
+        pluggedIn = false;
+      } else if (fastening === 0 && lockState == null && [0, undefined].includes(chargingInfo?.Charging?.State)
+        && this.homey?.manifest?.id === 'com.hyundai') {
+        pluggedIn = false;
+      }
+      this.chargePlugType = null;
       let evChargingState;
-      if (charger === 1 || charger === 2) {
+      if (charge) {
         evChargingState = 'plugged_in_charging';
-      } else if (charger === 3 || charger === 4) {
+      } else if (pluggedIn === true) {
         evChargingState = 'plugged_in';
-      } else {
+      } else if (pluggedIn === false) {
         evChargingState = 'plugged_out';
+      } else if (this.lastStatus?.ev_charging_state) {
+        // Unknown: keep the last plug state; a charge that just ended leaves
+        // the cable in.
+        evChargingState = this.lastStatus.ev_charging_state === 'plugged_out' ? 'plugged_out' : 'plugged_in';
       }
       let targetTemp = sts?.Cabin?.HVAC?.Row1?.Driver?.Temperature?.Value;
       const targetTempUnit = sts?.Cabin?.HVAC?.Row1?.Driver?.Temperature?.Unit; // 0=C, 1=F
