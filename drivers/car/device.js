@@ -24,11 +24,12 @@ const util = require('util');
 const { createClient, exceptions, constants } = require('../../lib/connect');
 const { buildVehicleDebugDump } = require('../../lib/connect/native/debugDump');
 const {
-  ccs2ReservationTimeOrNone, legacyReservationTimeOrNone, ccs2DepartureDays, nextDepartureOccurrence,
+  ccs2ReservationTimeOrNone, legacyReservationTimeOrNone, ccs2DepartureDays, nextDepartureOccurrence, nearestRangeIndex,
 } = require('../../lib/connect/native/utils');
 const geo = require('../../lib/nomatim');
 const convert = require('../../lib/temp_convert');
 const { distanceKm } = require('../../lib/geo_distance');
+const { normalizeBatterySoh } = require('../../lib/battery_soh');
 const { isImperialUnit, kmToMi, miToKm } = require('../../lib/distance_convert');
 const DeviceMigrator = require('../../lib/DeviceMigrator');
 
@@ -55,6 +56,8 @@ const STALE_FIX_RADIUS_KM = 0.2;
 
 const HOME_RADIUS_KM = 0.2;
 
+const EU_TEMPERATURE_RANGE = Array.from({ length: 36 }, (_, i) => (28 + i) * 0.5);
+
 function serverClockMs(time) {
   const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(time || ''));
   if (!m) return NaN;
@@ -70,11 +73,6 @@ function ccs2DateToEuServerTime(date) {
   const utc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])));
   const part = Object.fromEntries(EU_SERVER_TIME_FORMAT.formatToParts(utc).map(({ type, value }) => [type, value]));
   return `${part.year}${part.month}${part.day}${part.hour}${part.minute}${part.second}`;
-}
-
-function normalizeBatterySoh(value) {
-  const soh = Number(value);
-  return value != null && soh > 0 && soh <= 100 ? soh : undefined;
 }
 
 function refineDteDistance(value) {
@@ -178,6 +176,7 @@ class CarDevice extends Homey.Device {
     this.pollMode = 0;
     this.isEV = this.hasCapability('ev_charging_state');
     this.lastStatus = this.getStoreValue('lastStatus');
+    this.lastRefresh = this.getStoreValue('lastRefresh') || 0;
     this.parkLocation = this.getStoreValue('parkLocation') || { latitude: 0, longitude: 0 };
     this.watchDogCounter = 6;
     this.busy = false;
@@ -531,7 +530,7 @@ class CarDevice extends Homey.Device {
       const batSoc = this.getCapabilityValue('measure_battery.12V');
       const forcePollInterval = this.settings.pollIntervalForced
         && (this.settings.pollIntervalForced * 60 * 1000) < (Date.now() - this.lastRefresh)
-        && (Date.now() - this.lastRefresh) > 1000 * 60 * 60 * 24 * (this.settings.pollIntervalForced / 5) * ((batSoc || 50) / 100);
+        && (Date.now() - this.lastRefresh) > 1000 * 60 * 24 * (this.settings.pollIntervalForced / 5) * ((batSoc || 50) / 100);
       const batSoCGood = this.lastStatus?.['measure_battery.12V'] > this.settings.batteryAlarmLevel;
       const refresh = this.pollMode
         || (batSoCGood && (forceOnce || forcePollInterval));
@@ -603,6 +602,7 @@ class CarDevice extends Homey.Device {
       if (stsMapped.Date !== this.lastStatus?.Date) {
         this.log(`${this.getName()} Server info changed. ${this.lastStatus?.Date} ${stsMapped.Date}`);
         this.lastRefresh = Date.now();
+        await this.setStoreValue('lastRefresh', this.lastRefresh).catch((error) => this.error(error));
       }
 
       if (!stsMapped.measure_odo) stsMapped.measure_odo = this.lastStatus?.measure_odo;
@@ -1093,6 +1093,7 @@ class CarDevice extends Homey.Device {
   }
 
   guardLegacyLocation(status) {
+    if (this.settings.region !== 'EU') return;
     const { coord, odo } = this.legacyFixInfo(status);
     if (!coord?.lat || !coord?.lon || typeof odo !== 'number' || odo <= 0) return;
     const prev = this.lastFix;
@@ -1255,7 +1256,10 @@ class CarDevice extends Homey.Device {
   }
 
   toApiSetTemp(celsius) {
-    return this.settings.region === 'US' ? convert.celsiusToFahrenheit(celsius) : celsius;
+    const temp = this.settings.region === 'US' ? convert.celsiusToFahrenheit(celsius) : celsius;
+    const range = this.client?.impl?.temperatureRange || EU_TEMPERATURE_RANGE;
+    const index = nearestRangeIndex(range, temp);
+    return index === null ? temp : range[index];
   }
 
   setTargetTemp(temp, source) {

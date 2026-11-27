@@ -123,9 +123,10 @@ The code carries no inline comments; this file is where the "why" lives.
 - Forced refresh: always in engine-on poll mode (`pollMode`); otherwise only when
   the 12 V battery is above `batteryAlarmLevel` and either asked for once or
   the forced interval has passed. That interval is `pollIntervalForced` minutes,
-  stretched to at least 24 h × (`pollIntervalForced` / 5) × the 12 V
-  battery level fraction (50 % when unknown): 24 h at the 5 min setting with a
-  full battery.
+  stretched to at least 24 min × (`pollIntervalForced` / 5) × the 12 V
+  battery level fraction (50 % when unknown). The old comment there said "max. 24 hrs";
+  the code computes minutes. `lastRefresh` (last time the server `Date`
+  changed) is kept in the store so the interval survives a restart.
 - A `null` status means `VehicleManager` skipped a disabled car (Hyundai USA
   cancelled enrollment): stop and reset `refresh_status`.
 - Legacy car without a location in the status: fetch it via `getLocation()`,
@@ -158,7 +159,7 @@ The code carries no inline comments; this file is where the "why" lives.
   other times on the same clock. The EU server clock is Europe/Berlin; the CCS2
   `Date` is UTC with milliseconds and is converted to that clock so both read
   shapes compare (`ccs2DateToEuServerTime`).
-- `guardLegacyLocation()`: the EU server can return a legacy car's previous
+- `guardLegacyLocation()` (EU only): the EU server can return a legacy car's previous
   position as its current one (stamped with the request time, then copied into
   `/location/park`; live KONA 2026-10-29 and 11-02). Timestamps can't expose it,
   the odometer can: a jump over `LOCATION_JUMP_KM` with an unchanged odometer is
@@ -189,8 +190,9 @@ The code carries no inline comments; this file is where the "why" lives.
   Homey converts `target_temperature` to °F itself, but only if the app always
   writes Celsius, so a CCS2 °F value (`Temperature.Unit` 1) is converted first.
   Commands: Kia/Hyundai USA expect °F (as upstream: Home Assistant passes °F);
-  `toApiSetTemp()` converts for region US only, rounded to whole °F (range
-  62..82).
+  `toApiSetTemp()` converts for region US only, then snaps to the client's
+  `temperatureRange` (GSPA has none: the EU 14..31.5 range). The CCS2 command
+  sends `hvacTemp` unchanged, and Homey's `target_temperature` allows 4..35.
 - Climate on/off follows upstream's CCS2 parser: the blower level. Non-CCS2 cars
   read via CCS2 (EU, #1564) report a set point ("15.0", "LO") with climate off;
   without a blower field, fall back to the set point being "OFF". Keep the last
@@ -293,12 +295,17 @@ The code carries no inline comments; this file is where the "why" lives.
 
 - `validateLogin()` is shared by pair and repair; CA and Kia US may answer with
   an OTP challenge, handled by `registerOtpHandlers()` (Kia US reports OTP
-  errors in-band). The PIN is checked via `odometer()`.
+  errors in-band). The PIN is checked via `odometer()` on the first enabled
+  car; `checkVehicles()` drops disabled cars (Hyundai USA cancelled enrollment,
+  `enabled: false`), whose cached status is `null`.
 - `deriveEngine()` needs a raw status and the protocol flag, so it runs at
   pairing, repair or a poll — never in `migrate()` (before login). Legacy cars
-  nest `evStatus`/`dte`/`fuelLevel` under `vehicleStatus`.
+  nest `evStatus`/`dte`/`fuelLevel` under `vehicleStatus`. EU reads every car
+  via CCS2: a legacy-flag PHEV has no `InternalCombustionEngine` node there, only
+  `Drivetrain.FuelSystem.DTE.ICE` (upstream fixtures; EVs never carry it). GSPA
+  configs also give `engineType`.
 - `extractCheckableStatus()` mirrors the matching lines of `mapStatus()` (kept
-  in sync by hand). `measure_power.charge` 0 = not reported (upstream #1318).
+  in sync by hand; SoH shares `lib/battery_soh`). `measure_power.charge` 0 = not reported (upstream #1318).
 - The settings builder writes every setting a pairing produces; a repair passes
   the device's current `language` (else everyone resets to English).
 - `nameOrg` shows the model (`model || name`); the device name is the nickname.

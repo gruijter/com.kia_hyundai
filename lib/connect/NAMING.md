@@ -238,6 +238,8 @@ than being prevented up front.
 ## MQTT push (upstream #1332/#1553)
 
 Ported, not used by the Homey app (no caller of `VehicleManager#startPush`).
+Deviation: `mqttClient.js` requires `mqtt` inside `connect()`, not at module
+load, so the app does not load the library while push is unused.
 Only the CCI/EU classes implement the push contract (`MqttServiceHubMixin`
 mixed into Hyundai/Kia/Genesis CCI). Deviations: upstream's `Vehicle` holds the
 push identity (`mqtt_vehicle_id`, `hu_client_id`, `supports.*`); here the

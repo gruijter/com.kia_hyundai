@@ -23,6 +23,7 @@ const Homey = require('homey');
 const {
   createClient, regionsForBrand, exceptions, constants,
 } = require('../../lib/connect');
+const { normalizeBatterySoh } = require('../../lib/battery_soh');
 
 const LOGIN_TIMEOUT_MS = 15 * 1000;
 
@@ -78,14 +79,14 @@ module.exports = class MyDriver extends Homey.Driver {
       result['alarm_generic.washer_fluid'] = sts?.washerFluidStatus;
       result['alarm_generic.brake_fluid'] = sts?.breakOilStatus;
       result['alarm_generic.key_fob_battery'] = sts?.smartKeyBatteryWarning;
-      result['measure_battery.health'] = sts?.evStatus?.batterySoh || undefined;
+      result['measure_battery.health'] = normalizeBatterySoh(sts?.evStatus?.batterySoh);
       result['measure_power.charge'] = undefined;
     }
     if (sts.Date) {
       result['alarm_generic.washer_fluid'] = sts?.Body?.Windshield?.Front?.WasherFluid?.LevelLow;
       result['alarm_generic.brake_fluid'] = sts?.Chassis?.Brake?.Fluid?.Warning;
       result['alarm_generic.key_fob_battery'] = sts?.Electronics?.FOB?.LowBattery;
-      result['measure_battery.health'] = sts?.Green?.BatteryManagement?.SoH?.Ratio || undefined;
+      result['measure_battery.health'] = normalizeBatterySoh(sts?.Green?.BatteryManagement?.SoH?.Ratio);
       result['measure_power.charge'] = sts?.Green?.Electric?.SmartGrid?.RealTimePower;
     }
     return result;
@@ -152,14 +153,19 @@ module.exports = class MyDriver extends Homey.Driver {
       this.error('No vehicles in this account!');
       throw Error(this.homey.__('pair.no_vehicles'));
     }
+    const enabled = vehicleConfigs.filter((vehicleConfig) => vehicleConfig.enabled !== false);
+    if (enabled.length < 1) {
+      this.error('No enabled vehicles in this account!');
+      throw Error(this.homey.__('pair.no_vehicles'));
+    }
     try {
-      await manager.odometer(vehicleConfigs[0]);
+      await manager.odometer(enabled[0]);
     } catch {
       this.error('Incorrect PIN!');
       throw Error(this.homey.__('pair.invalid_pin'));
     }
     this.log('CREDENTIALS OK!');
-    return vehicleConfigs;
+    return enabled;
   }
 
   registerOtpHandlers(session, ctx, failedKey) {
@@ -207,11 +213,15 @@ module.exports = class MyDriver extends Homey.Driver {
   }
 
   deriveEngine(status, vehicleConfig) {
-    const legacyStatus = status?.vehicleStatus || status;
-    const isPEV = !!legacyStatus.evStatus || !!status?.Green?.ChargingInformation?.ConnectorFastening;
+    const legacyStatus = status?.vehicleStatus || status || {};
+    const configType = vehicleConfig?.engineType;
+    const isPEV = !!legacyStatus.evStatus || !!status?.Green?.ChargingInformation?.ConnectorFastening
+      || configType === 'EV' || configType === 'PHEV';
     const isICE = !!legacyStatus.dte || !!legacyStatus.fuelLevel
       || !!legacyStatus?.evStatus?.drvDistance?.[0]?.rangeByFuel?.gasModeRange?.value
-      || !!status?.Drivetrain?.InternalCombustionEngine;
+      || !!status?.Drivetrain?.InternalCombustionEngine
+      || status?.Drivetrain?.FuelSystem?.DTE?.ICE != null
+      || configType === 'PHEV';
     let engine = 'HEV/ICE';
     if (isPEV && isICE) engine = 'PHEV';
     if (isPEV && !isICE) engine = 'Full EV';
@@ -314,7 +324,7 @@ module.exports = class MyDriver extends Homey.Driver {
       const engine = this.deriveEngine(status, vehicleConfig);
       await device.setSettings(this.buildDeviceSettings(credentials, vehicleConfig, engine, device.getSettings().language));
       const seenCaps = this.buildSeenCaps(this.extractCheckableStatus(status));
-      const stale = ['lastStatus', 'parkLocation', 'appliedDistanceUnits', 'appliedSpeedUnits', 'appliedFuelEconomyUnits'];
+      const stale = ['lastStatus', 'lastRefresh', 'parkLocation', 'appliedDistanceUnits', 'appliedSpeedUnits', 'appliedFuelEconomyUnits'];
       await Promise.all(stale.map((key) => device.unsetStoreValue(key).catch((error) => this.error(error))));
       await device.setStoreValue('seenCaps', seenCaps).catch((error) => this.error(error));
       if (ctx.deviceAuth) await device.setStoreValue('deviceAuth', ctx.deviceAuth).catch((error) => this.error(error));
