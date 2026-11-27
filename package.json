@@ -12,7 +12,7 @@
     "node": ">=12.16.1"
   },
   "devDependencies": {
-    "@types/homey": "npm:homey-apps-sdk-v3-types@^0.3.12",
+    "@types/homey": "npm:homey-apps-sdk-v3-types@^1.8.4",
     "eslint": "^8.57.1",
     "eslint-config-athom": "^4.0.2"
   }

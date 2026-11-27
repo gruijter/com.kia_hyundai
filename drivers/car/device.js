@@ -1849,7 +1849,9 @@ class CarDevice extends Homey.Device {
           }
           const previous = this.getCapabilityValue(cap);
           this.homey.setTimeout(
-            () => this.setCapability(cap, previous).catch((error) => this.error(error)),
+            () => {
+              this.setCapability(cap, previous).catch((error) => this.error(error));
+            },
             GUARD_RESTORE_MS,
           );
         }
