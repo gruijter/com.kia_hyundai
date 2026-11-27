@@ -1,52 +1,21 @@
 'use strict';
 
-/**
- * Renders the repo as one specific brand.
- *
- * `main` is the only branch anyone edits, and it holds the Kia build. Every
- * file that differs between the two published apps is either a token-rendered
- * template under brand/src/, or per-brand content under brand/<brand>/. This
- * script combines the two and writes the result into the tree, so com.kia and
- * com.hyundai are regenerated rather than merged — a merge cannot tell a brand
- * string from a real change, which is how Kia text twice reached the Hyundai
- * app (and why the substitution is token-based: "Kia/Hyundai server" becomes
- * "Hyundai server", and "the Kia app" becomes "the Bluelink app", neither of
- * which a find-and-replace on "Kia" would get right).
- *
- *   node tools/brand/apply.js hyundai          write the Hyundai build
- *   node tools/brand/apply.js kia --check      fail if the tree has drifted
- *
- * --check is the guard against editing a rendered file (locales/en.json, say)
- * without editing its template: rendering `kia` must reproduce main exactly.
- */
-
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SRC = path.join(ROOT, 'brand', 'src');
 
-// Templates render to the same path they occupy under brand/src/. Only files
-// where a brand word sits *inside* a shared sentence belong here.
 const TEMPLATES = [
   ...fs.readdirSync(path.join(SRC, 'locales')).map((f) => `locales/${f}`),
   'drivers/car/driver.settings.compose.json',
 ];
 
-// Files that are mostly shared but carry a few brand-specific keys. Only those
-// keys are patched, so everything around them — version, compatibility,
-// permissions, scripts, dependencies — is edited normally at the root and is
-// none of this tool's business. (These files used to be templated whole, which
-// meant bumping a version had to be done inside brand/src/: friction for a
-// value that is identical in both apps.)
 const PATCHED = {
   '.homeycompose/app.json': (json, cfg) => Object.assign(json, cfg.appJson),
   'package.json': (json, cfg) => Object.assign(json, { name: cfg.tokens.APP_ID }),
 };
 
-// Copied verbatim from brand/<brand>/: genuinely different content per brand
-// rather than a token swap — store copy and artwork. NOT the changelog: 18 of
-// its 19 entries were already identical, so it is shared and edited at root.
 const VERBATIM = [
   'assets/icon.svg',
   'assets/images/small.png',
@@ -68,15 +37,13 @@ function build(brand) {
   if (!fs.existsSync(brandDir)) throw Error(`No such brand: ${brand}`);
   const cfg = JSON.parse(fs.readFileSync(path.join(brandDir, 'brand.json'), 'utf8'));
 
-  const out = new Map(); // repo-relative path -> Buffer
+  const out = new Map();
 
   for (const rel of TEMPLATES) {
     const text = render(fs.readFileSync(path.join(SRC, rel), 'utf8'), cfg.tokens);
     out.set(rel, Buffer.from(`${JSON.stringify(JSON.parse(text), null, 2)}\n`));
   }
 
-  // Patch in place: read what is on disk, overwrite only the brand keys, keep
-  // every other key and its position exactly as the author left it.
   for (const [rel, patch] of Object.entries(PATCHED)) {
     const target = path.join(ROOT, rel);
     if (!fs.existsSync(target)) continue;
@@ -92,8 +59,6 @@ function build(brand) {
     out.set(rel, fs.readFileSync(path.join(brandDir, rel)));
   }
 
-  // package-lock.json carries the package name too, but it is npm's file — a
-  // targeted field edit beats templating a lockfile that churns on install.
   const lockPath = path.join(ROOT, 'package-lock.json');
   if (fs.existsSync(lockPath)) {
     const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
@@ -105,25 +70,11 @@ function build(brand) {
   return out;
 }
 
-// Rendering makes a brand leak impossible in the managed files above, but not
-// in the ones nobody templated — a new flow-card title or capability hint can
-// still say "Kia" and would ship verbatim into the Hyundai app.
-//
-// Scoped deliberately to the compose manifests, i.e. the text Homey renders in
-// the UI. Not .js and not hostnames: the client legitimately talks about both
-// brands (BRAND_MAP, prd.eu-ccapi.hyundai.com, "Kia/Hyundai USA" comments) and
-// scanning those produces dozens of false positives that train you to ignore
-// the check — which is worse than not having one.
-// Under .homeycompose/ every .json is a compose source (flow cards are named
-// after the card, e.g. flow/actions/windows_vent.json — an earlier version of
-// this only matched *.compose.json and silently scanned none of them).
-// Elsewhere only the *.compose.json manifests carry user-visible text.
 const SCAN_ROOTS = [
   { dir: '.homeycompose', match: (f) => f.endsWith('.json') },
   { dir: 'drivers', match: (f) => f.endsWith('.compose.json') },
   { dir: 'widgets', match: (f) => f.endsWith('.compose.json') },
 ];
-// The repository really is called com.kia_hyundai and both apps link to it.
 const ALLOWED = [/github\.com\/gruijter\/com\.kia_hyundai/];
 
 function scanForForeignBrand(brand, managed) {
@@ -141,7 +92,7 @@ function scanForForeignBrand(brand, managed) {
       }
       if (!match(entry.name)) continue;
       const rel = path.relative(ROOT, full);
-      if (managed.has(rel)) continue; // rendered, therefore correct by construction
+      if (managed.has(rel)) continue;
       fs.readFileSync(full, 'utf8').split('\n').forEach((line, i) => {
         if (ALLOWED.some((ok) => ok.test(line))) return;
         if (foreign.some((re) => re.test(line))) hits.push(`${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);

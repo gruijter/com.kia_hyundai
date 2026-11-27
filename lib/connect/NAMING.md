@@ -314,3 +314,141 @@ For the non-EU regions in general: treat an error as a first sign that an
 endpoint, header, or field name changed or was ported incorrectly — compare
 against the corresponding Python file before devising a fix, and use the
 logging described above to see where it goes wrong.
+
+## Implementation notes per file
+
+The code carries no inline comments; these are the facts it depends on.
+
+**http.js / logger.js / debugDump.js**
+- fetch reports connect/DNS failures as `TypeError: fetch failed` with the real
+  code on `error.cause`; those codes become `NetworkError` (issue #25: blocked
+  outbound :8080, DNS, overload — not a credential problem).
+- The `httpsAgent` path (US regions) uses Node's `https`: it decompresses
+  gzip/br/deflate/zstd itself and keeps `set-cookie` as an array; a per-call
+  `timeout` is ignored there. `redirect: 'manual'` exists to read a 302
+  `Location` (EU signin). Per-call timeouts: CN `/location` 90 s (GPS fix), CN
+  login 60 s.
+- Every response body is logged, redacted: many APIs put errors in a 200 body.
+  Redacted names include `passw` (not `pass`: CCS2 `Row1.Passenger` got
+  redacted). Loggers are prefixed per class (`[KiaUvoApiEU]`).
+- The debug dump keeps VIN positions 1-11 and masks the serial, rounds
+  coordinates to ~11 km, shortens account-scoped ids, and redacts the nickname
+  (and `name` when it equals it).
+
+**utils.js**
+- `xorStamp`: Python's `zip(CFB, raw)` stops at the shorter input, so the XOR
+  is not cyclic. `pyRound`/`pyFixed1` reproduce Python's round-half-even for
+  `round()` and `f"{x:.1f}"`. `formatScheduleTime` stands in for
+  `time.strftime("%I%M")` + `timeSection` from an 'HH:MM' string.
+- `nextDepartureOccurrence` returns the local wall clock in a Date's UTC fields:
+  a weekly departure must not shift across DST.
+
+**ApiImplType1.js**
+- Departure temperature: °C rounded to 0.5 and clamped to 17-27, as upstream.
+- EV5 two-scope write: `/charge` first; a `/hvac` POST while that action runs
+  fails with 4004, so wait for the action record (~6 s live upstream; 15 s
+  timeout with 5 s polls). Always both scopes here (no Vehicle to skip one).
+- `_getChargeLimits`: entries can conflict; the last per plug type is the truth
+  (EU Ioniq Electric 2019).
+
+**KiaUvoApiEU.js / cciAuth.js / cciFingerprint.js**
+- The old Galaxy Nexus UA makes signin 302 back to the login page (#1397).
+- If the legacy device register fails, login continues with a random device id.
+- Some accounts accept only the first 20 password characters (#1536); the
+  signin error says so.
+- Location: `/location` and `/location/park` may be nested in `gpsDetail` or
+  flat (#1306, kia_uvo#2109); both carry a live speed worth keeping (live
+  2026-08-20/25). The cached CCS2 tree's own location can be months old (live
+  2026-08), hence the `/location/park` merge; its time goes to
+  `Location.ParkTime`.
+- `odometer()` reads the cached CCS2 tree; its unit follows `DTE.Unit`.
+- Fingerprint gate: 9035 header missing, 9036 bad signature, 9037 timestamp
+  out of window. The legacy route runs only on those codes, so a 5xx or business
+  error on the signed path is not masked. Key = identity + secret + piece +
+  suffix; message = identity + os-version + X-Timestamp + body without ASCII
+  whitespace. The pieces rotate with app releases (identity 1.4.0); Genesis'
+  extra key piece is empty at signing time.
+- CCS `expiresTime` is a TTL in seconds (86400 earlier, 3600 since 2026-10-30),
+  minus the 6 min margin; a non-numeric value raises (a NaN would make a token
+  that never expires).
+
+**GspaApiEU.js and the CCI brands**
+- Every CCI/GSPA call uses a fresh session, as upstream's bare
+  `requests.get/post`. The CCI login steps are duplicated with KiaUvoApiEU on
+  purpose (upstream keeps two copies).
+- Error mapping: 401 → AuthenticationError; 400-004/4004 duplicate; 401-001
+  token expired; 403-* auth/stamp; "no update info" is a business state, not an
+  error (404-007); 404-003/-004 NoDataFound; other 404-* unsupported; 408-000
+  timeout; 409-000 duplicate; 429-003/-004 hard quota (other 429s stay APIError);
+  5xx transient. Three envelopes: `{rc,msg}`, `{metaInfo}`, Spring Boot errors.
+- PIN: 5 wrong attempts lock PIN entry (`remainCount`, `remainTime`); while
+  locked even the right PIN fails. `expiresTime` is a TTL; epoch values are
+  accepted as fallback. A 401 on a PIN-gated command drops the control token
+  and retries once.
+- Commands return `gspa:{SID}`; an accepted command can have empty `data`.
+  Action polling `update-status` answers 202 on success.
+- Force refresh: prewakeup, then `update-status` (a Niro EV keeps its old status
+  otherwise, #1550), then poll stored-status for a newer `lastUpdateTime`
+  (140 s budget, #1184; 5 s clock tolerance; epoch ms as string).
+- Climate: `tempUnit` must be "C"/"F" (int is 400-002); without
+  `tempUnit`/`hvacTempType` the car uses its stored set point; `heating1` has no
+  effect (PV5, #1488), `sideRearMirrorHeating` = heating 1/2/4. Windows: scope
+  commands only (all or front). Charge alarm: `alarmOff` 1 exactly when no flag
+  is on (#1542). Flat reservation flag 1 = off-peak only (PV5). The NA charge
+  reservation sends UTC times; days shift across UTC midnight.
+- Remote control ships per brand only after live verification
+  (`GSPA_REMOTE_CONTROL_VERIFIED`); Kia allows only `GSPA_VERIFIED_ENDPOINTS`
+  and keeps action polling gated (it always answered PENDING). Kia driving
+  info/history fail server-side (EV6). Genesis has no cached read yet and
+  connects to the broker unauthenticated.
+- X-Stamp: EU stamp region 1 (library region 9 is a different namespace); the
+  cipher tables load on first use (#1391). JS keeps lookup words as signed
+  int32, harmless since every consumer masks to a byte. Kia masks are all zero;
+  Genesis is Kia's 13-round topology without masks (#1509).
+
+**MQTT push**
+- Broker credentials: username = registered client id, password = access token
+  without "Bearer". The register call needs the `tid` header (422 without). The
+  Service Hub validates query values as sent: `@` is not encoded.
+- Topics the broker rejects with rc=128 are never subscribed (car status res,
+  CarRemote group, device closeremote). `vss` at QoS 1, the rest QoS 0.
+  `connectcheck` is matched before `connect`. Persistent session: missed vss is
+  replayed (up to 60 min). Metadata: the `hu` entry is preferred.
+
+**CA**
+- 7606: the access token is bound to the issuing IP; an IP change rejects it
+  (kia_uvo#1715). `fndmcr` refuses `from: CWP` (6459), so SPA plus a Referer on
+  Kia. `setsoc` needs SPA plus portal extras on kiaconnect (kia_uvo#957). G3 EVs
+  that reject `remoteControl` with 6452 get `hvacInfo` from then on (memory).
+  `check_action_status` posts twice and reads the second answer, as upstream.
+
+**CN**
+- UARS login bundle: template-literal JSON first, then a brace scan outward from
+  `"uarsToken"` that walks back by nesting depth (scanning from every `{` was
+  ~10^8 steps on a 100 KB page and blocked the sandbox). `ccsp-device-id` is
+  mandatory (4002 without); registration needs `pushType: APNS` and a
+  `providerDeviceId`. The PIN URL has no `?token=`. `LOGIN_API_URL`, `CLIENT_ID`
+  and `_uarsState` have no reader; kept to match upstream.
+
+**AU / IN / BR**
+- AU Genesis CFB comes from the app's whitebox AES-CFB (IV "iv.ccsp.stamp.ap").
+  AU/IN refresh needs the Stamp header and the refresh token verbatim (4002
+  otherwise, kia_uvo#1778). CCS2 ICE cars in AU use `/ccs2/control/engine`
+  (#1535). AU/IN are RHD.
+- IN headers carry no Stamp and no CCS2 flag; `chargePortAction` spells
+  `deviceID`; trip details are cached per trip (200 entries).
+- BR: `{"step": N}` signin answers map to "finish this in the app" messages;
+  the device id must come from `/spa/notifications/register` (4002 otherwise),
+  registered once per instance; a missing `expires_in` falls back to 86400 (an
+  Invalid Date never refreshed); commands answer `retCode` "N" on rejection;
+  `tempCode` is indexed by the plain °C value.
+
+**USA**
+- Both need TLS 1.2 with `SECLEVEL=1` (the `https.Agent` path).
+- Kia: errors come in 200 bodies (`1003/1005` = session invalid); mileage is a
+  string; only `fuelType` 4 (EV) is known; `/evc/gts` can answer 0 on a fresh
+  session (skipped, valid limits are 50-100); `rems/rvs` with `requestType` 0
+  forces; an action is done when every pending counter is 0.
+- Hyundai: commands succeed with an empty 200 body; 502 is a server failure;
+  hazard actions poll with their own `service_type`; seat/duration only on
+  generation 3; a 502 on SVM capture is transient.

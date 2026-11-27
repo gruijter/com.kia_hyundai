@@ -25,12 +25,10 @@ const THEMES = {
 const GREEN = '#34C759';
 const BLUE = '#0A84FF';
 
-// Simplified side profile: one body outline + two wheels, no detail lines.
 const CAR = 'M 24,168 C 24,140 40,132 62,126 L 118,110 L 168,58 C 176,46 190,40 206,40 '
   + 'L 300,40 C 320,40 336,48 348,62 L 386,110 L 420,120 C 440,126 452,140 452,160 '
   + 'L 452,176 C 452,186 444,192 434,192 L 42,192 C 32,192 24,186 24,176 Z';
 
-// Each icon is drawn inside a 48x48 box, centred in its tile.
 const ICONS = {
   lock: '<rect x="9" y="21" width="30" height="22" rx="6"/>'
     + '<path d="M16 21 V15 a8 8 0 0 1 16 0 v6" fill="none" stroke-width="5" stroke-linecap="round"/>',
