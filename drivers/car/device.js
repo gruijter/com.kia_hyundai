@@ -66,6 +66,12 @@ const PARK_WITHOUT_STATUS_MS = 5 * 60 * 1000;
 // location fix was first seen that marks that fix as stale; see doPoll().
 const STALE_FIX_ODO_DELTA = 0.5;
 
+// See guardLegacyLocation(): a jump larger than this with an unchanged odometer
+// is impossible, and a fix within STALE_FIX_RADIUS_KM of the previous one after
+// the odometer moved is a stale repeat.
+const LOCATION_JUMP_KM = 2;
+const STALE_FIX_RADIUS_KM = 0.2;
+
 // Radius around the home location setting that counts as parked at home, for
 // the pollAfterHomePark refresh; see doPoll().
 const HOME_RADIUS_KM = 0.2;
@@ -819,6 +825,7 @@ class CarDevice extends Homey.Device {
       // mapStatus() replaces rawReservation, which enableDepartureSchedule()
       // patched optimistically; an ignored status below must not undo that.
       const { rawReservation } = this;
+      this.guardLegacyLocation(fullStatus);
       const stsMapped = await this.mapStatus(fullStatus);
       // The first poll after a command can still return the car's pre-command
       // state (Kia USA: lock reverted to unlocked by the follow-up poll). Don't
@@ -1462,6 +1469,34 @@ class CarDevice extends Homey.Device {
     this.setCapability(`departure_schedule.${index}`, enabled).catch((error) => this.error(error));
     this.setCapability('departure_time', this.formatDeparture(this.departureSlots())).catch((error) => this.error(error));
     return this.enQueue({ command: 'scheduleChargingAndClimate', args: options });
+  }
+
+  // The EU server can hand a legacy (non-CCS2) car's previous position back as
+  // its current one: /location stamped with the request time, and that stale
+  // fix then copied into /location/park (live 2026-10-29 and 11-02, KONA).
+  // Timestamps can't expose it, the odometer can: the car can't move without
+  // it changing. Patches status.vehicleLocation.coord in place, before
+  // mapStatus() derives location, address and distance from it.
+  guardLegacyLocation(status) {
+    const coord = status.vehicleLocation?.coord;
+    const odo = status.odometer?.value;
+    if (!coord?.lat || !coord?.lon || typeof odo !== 'number' || odo <= 0) return;
+    const prev = this.lastFix;
+    let fix = coord;
+    if (prev) {
+      const jumpKm = distanceKm(prev.lat, prev.lon, fix.lat, fix.lon);
+      const alt = status.altLocation?.coord;
+      if (odo === prev.odo && jumpKm > LOCATION_JUMP_KM) {
+        this.log(`${this.getName()} ignoring location ${fix.lat},${fix.lon}: ${jumpKm.toFixed(1)} km away, odometer unchanged`);
+        fix = { lat: prev.lat, lon: prev.lon };
+      } else if (odo > prev.odo && jumpKm < STALE_FIX_RADIUS_KM && alt?.lat && alt?.lon
+        && distanceKm(prev.lat, prev.lon, alt.lat, alt.lon) >= STALE_FIX_RADIUS_KM) {
+        this.log(`${this.getName()} location ${fix.lat},${fix.lon} unchanged after driving, using ${alt.lat},${alt.lon}`);
+        fix = { lat: alt.lat, lon: alt.lon };
+      }
+    }
+    status.vehicleLocation.coord = { ...coord, lat: fix.lat, lon: fix.lon };
+    this.lastFix = { lat: fix.lat, lon: fix.lon, odo };
   }
 
   isMoving(info) {
