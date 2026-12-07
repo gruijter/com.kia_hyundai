@@ -737,6 +737,7 @@ class CarDevice extends Homey.Device {
     let sts = { ...status };
     this.imperialDistance = isImperialUnit(
       status?.vehicleStatus?.evStatus?.drvDistance?.[0]?.rangeByFuel?.totalAvailableRange?.unit
+      ?? status?.vehicleStatus?.dte?.unit
       ?? status?.odometer?.unit
       ?? status?.Drivetrain?.FuelSystem?.DTE?.Unit,
     );
@@ -828,7 +829,7 @@ class CarDevice extends Homey.Device {
       map.Date = sts.time;
     }
     if (sts.Date) {
-      map.measure_odo = sts?.Drivetrain?.Odometer;
+      map.measure_odo = this.normalizeDistance(sts?.Drivetrain?.Odometer, 1);
       if (typeof map.measure_odo === 'number') map.measure_odo = Math.round(map.measure_odo * 10) / 10;
       map.latitude = sts?.Location?.GeoCoord?.Latitude;
       map.longitude = sts?.Location?.GeoCoord?.Longitude;

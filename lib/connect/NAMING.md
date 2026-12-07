@@ -363,7 +363,8 @@ The code carries no inline comments; these are the facts it depends on.
   2026-08-20/25). The cached CCS2 tree's own location can be months old (live
   2026-08), hence the `/location/park` merge; its time goes to
   `Location.ParkTime`.
-- `odometer()` reads the cached CCS2 tree; its unit follows `DTE.Unit`.
+- `odometer()` reads the cached CCS2 tree; its odometer is always km, as
+  upstream (`DISTANCE_UNITS[1]`).
 - Fingerprint gate: 9035 header missing, 9036 bad signature, 9037 timestamp
   out of window. The legacy route runs only on those codes, so a 5xx or business
   error on the signed path is not masked. Key = identity + secret + piece +

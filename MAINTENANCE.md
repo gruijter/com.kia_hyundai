@@ -181,7 +181,8 @@ The code carries no inline comments; this file is where the "why" lives.
   see NAMING.md for what each region delivers.
 - **Units.** Kia/Hyundai tag distances with a unit code: 1 = km, 2/3 = mi,
   0/absent = km. Legacy tags odometer and range per field; CCS2 only has
-  `Drivetrain.FuelSystem.DTE.Unit` (the odometer is assumed to follow it). Range
+  `Drivetrain.FuelSystem.DTE.Unit`. The CCS2 odometer is always km, as upstream
+  (UK reports after 2.8.0 moved every EU car to the CCS2 cached read). Range
   is read before odometer: some UK accounts (e.g. Inster) tag the odometer km
   but range mi, matching the app. `normalizeDistance()` then corrects any field
   whose own tag disagrees. Speed uses the same codes (only 0/1 seen live).
