@@ -22,9 +22,8 @@ The code carries no inline comments; this file is where the "why" lives.
   - The changelog is shared (18 of 19 entries were identical), edited at root.
 - `.homeyignore` keeps dev material out of the app bundle: `tools/` and `brand/`
   (brand/ holds both brands' artwork; without it the Kia app shipped the Hyundai
-  images, 4 MB of a 7.4 MB bundle), repo docs, and the GSPA cipher tables in
-  `lib/connect/native/gspa/*.json` (only the unused `REGION_EUROPE_CCI` loads
-  them; remove that line when the app starts using GSPA).
+  images, 4 MB of a 7.4 MB bundle), repo docs, and the Genesis GSPA cipher
+  table (the Kia and Hyundai tables are needed for CCI control, see Command queue).
 - `tools/widget-preview/gen.js` draws the widget preview: a simplified car side
   profile and icons in 48x48 boxes centred in their tiles.
 
@@ -114,6 +113,13 @@ The code carries no inline comments; this file is where the "why" lives.
   after a rejected command: then the pre-command status is the truth and must
   undo the optimistic capability value.
 - `runCommand()` is the one dispatcher from queue names to `VehicleManager`.
+- EU PV5 (`CCI_CONTROL_MODELS`): the legacy EU control endpoints answer `0000`
+  but the car never acts (issue #35, upstream #1317, kia_uvo #2047); the Kia
+  app's GSPA path works. So climate, lock and charge commands go through a
+  second, lazily logged-in `REGION_EUROPE_CCI` client with its own vehicle
+  config (matched by VIN); status stays on the legacy client. Kia CCI has
+  `GSPA_REMOTE_CONTROL_VERIFIED: false` (its `checkActionStatus` throws), so
+  those commands return no action id and get a forced follow-up poll instead.
 - Since upstream #1585 the legacy climate command sends steering-wheel and seat
   levels when passed; a 2019 e-Niro rejects that with 5031 even when all are 0
   (live 2026-11-27). Like Home Assistant, they are left out for non-CCS2 cars.

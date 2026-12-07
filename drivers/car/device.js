@@ -108,6 +108,8 @@ const ACTION_STATUS_DELAY_SECONDS = 5;
 const ACTION_STATUS_TIMEOUT_SECONDS = 60;
 const FORCED_FOLLOW_UP_COMMANDS = ['setChargeTargets'];
 const STATUS_NEUTRAL_COMMANDS = ['flashLights', 'flashLightsAndHonk', 'setNavigation'];
+const CCI_CONTROL_MODELS = ['PV5'];
+const CCI_CONTROL_COMMANDS = ['start', 'stop', 'lock', 'unlock', 'startCharge', 'stopCharge'];
 const STALE_STATUS_REPOLL_MS = 2 * 60 * 1000;
 
 const ENQUEUE_RESULT_TIMEOUT_MS = 8 * 1000;
@@ -299,8 +301,7 @@ class CarDevice extends Homey.Device {
               await setTimeoutPromise(ACTION_STATUS_DELAY_SECONDS * 1000, 'waiting is done');
               if (this.destroyed || this.queueGeneration !== generation) return;
               // eslint-disable-next-line no-await-in-loop
-              actionStatus = await this.client
-                .checkActionStatus(this.vehicleConfig, actionId, true, ACTION_STATUS_TIMEOUT_SECONDS)
+              actionStatus = await this.checkActionStatus(actionId)
                 .catch((error) => this.error(`${item.command} action status check failed`, error.message || error));
               this.log(`${item.command} action status: ${actionStatus}`);
               if (this.destroyed || this.queueGeneration !== generation) return;
@@ -343,7 +344,47 @@ class CarDevice extends Homey.Device {
     return rest;
   }
 
+  checkActionStatus(actionId) {
+    const viaCci = actionId.startsWith('gspa:');
+    const client = viaCci ? this.cciClient : this.client;
+    const vc = viaCci ? this.cciVehicleConfig : this.vehicleConfig;
+    return client.checkActionStatus(vc, actionId, true, ACTION_STATUS_TIMEOUT_SECONDS);
+  }
+
+  usesCciControl(command) {
+    return this.settings.region === 'EU'
+      && CCI_CONTROL_MODELS.includes(this.vehicleConfig?.model)
+      && CCI_CONTROL_COMMANDS.includes(command);
+  }
+
+  async setupCciClient() {
+    if (this.cciClient) return;
+    const client = createClient({ ...this.clientOptions, region: 'EU_CCI', deviceAuth: undefined });
+    const vehicleConfigs = await client.login();
+    const vehicleConfig = vehicleConfigs.find((vc) => vc.vin === this.settings.vin);
+    if (!vehicleConfig) throw Error(`${this.settings.vin} not found on the CCI server`);
+    this.cciClient = client;
+    this.cciVehicleConfig = vehicleConfig;
+  }
+
+  async runCciCommand(command, args) {
+    await this.setupCciClient();
+    const vc = this.cciVehicleConfig;
+    let actionId;
+    switch (command) {
+      case 'start': actionId = await this.cciClient.startClimate(vc, args || {}); break;
+      case 'stop': actionId = await this.cciClient.stopClimate(vc); break;
+      case 'lock': actionId = await this.cciClient.lock(vc); break;
+      case 'unlock': actionId = await this.cciClient.unlock(vc); break;
+      case 'startCharge': actionId = await this.cciClient.startCharge(vc); break;
+      case 'stopCharge': actionId = await this.cciClient.stopCharge(vc); break;
+      default: throw Error(this.homey.__('error_unknown_command', { command }));
+    }
+    return this.cciClient.impl.GSPA_REMOTE_CONTROL_VERIFIED ? actionId : undefined;
+  }
+
   runCommand(command, args) {
+    if (this.usesCciControl(command)) return this.runCciCommand(command, args);
     const vc = this.vehicleConfig;
     switch (command) {
       case 'start': return this.client.startClimate(vc, this.climateArgs(args));
@@ -382,7 +423,10 @@ class CarDevice extends Homey.Device {
       deviceAuth: this.getStoreValue('deviceAuth') || undefined,
       timeZone: this.homey.clock.getTimezone(),
     };
+    this.clientOptions = options;
     this.client = createClient(options);
+    this.cciClient = null;
+    this.cciVehicleConfig = null;
 
     let vehicleConfigs;
     try {
