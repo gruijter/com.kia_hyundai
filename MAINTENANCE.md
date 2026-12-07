@@ -113,13 +113,18 @@ The code carries no inline comments; this file is where the "why" lives.
   after a rejected command: then the pre-command status is the truth and must
   undo the optimistic capability value.
 - `runCommand()` is the one dispatcher from queue names to `VehicleManager`.
-- EU PV5 (`CCI_CONTROL_MODELS`): the legacy EU control endpoints answer `0000`
-  but the car never acts (issue #35, upstream #1317, kia_uvo #2047); the Kia
-  app's GSPA path works. So climate, lock and charge commands go through a
-  second, lazily logged-in `REGION_EUROPE_CCI` client with its own vehicle
-  config (matched by VIN); status stays on the legacy client. Kia CCI has
-  `GSPA_REMOTE_CONTROL_VERIFIED: false` (its `checkActionStatus` throws), so
+- EU PV5 (`CCI_CONTROL_MODEL`, a case-insensitive `PV5` prefix of the legacy
+  `vehicleName`): the legacy EU control endpoints answer `0000` but the car
+  never acts (issue #35, upstream #1317, kia_uvo #2047); the Kia app's GSPA path
+  works. So the `CCI_CONTROL_COMMANDS` go through a second, lazily logged-in
+  `REGION_EUROPE_CCI` client with its own vehicle config (matched by VIN);
+  status stays on the legacy client. These are the commands whose GSPA endpoint
+  is in Kia's `GSPA_VERIFIED_ENDPOINTS`; charge port, valet and schedules
+  (endpoints not verified for Kia) and navigation (no GSPA endpoint) stay on
+  the legacy client. A failed CCI login is not retried for 5 minutes. Kia CCI
+  has `GSPA_REMOTE_CONTROL_VERIFIED: false` (its `checkActionStatus` throws), so
   those commands return no action id and get a forced follow-up poll instead.
+  The set point goes out as `pyFixed1` (`"22.0"`), as upstream's Python float.
 - Since upstream #1585 the legacy climate command sends steering-wheel and seat
   levels when passed; a 2019 e-Niro rejects that with 5031 even when all are 0
   (live 2026-11-27). Like Home Assistant, they are left out for non-CCS2 cars.

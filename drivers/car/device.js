@@ -24,7 +24,7 @@ const util = require('util');
 const { createClient, exceptions, constants } = require('../../lib/connect');
 const { buildVehicleDebugDump } = require('../../lib/connect/native/debugDump');
 const {
-  ccs2ReservationTimeOrNone, legacyReservationTimeOrNone, ccs2DepartureDays, nextDepartureOccurrence, nearestRangeIndex,
+  ccs2ReservationTimeOrNone, legacyReservationTimeOrNone, ccs2DepartureDays, nextDepartureOccurrence, nearestRangeIndex, pyFixed1,
 } = require('../../lib/connect/native/utils');
 const geo = require('../../lib/nomatim');
 const convert = require('../../lib/temp_convert');
@@ -108,8 +108,12 @@ const ACTION_STATUS_DELAY_SECONDS = 5;
 const ACTION_STATUS_TIMEOUT_SECONDS = 60;
 const FORCED_FOLLOW_UP_COMMANDS = ['setChargeTargets'];
 const STATUS_NEUTRAL_COMMANDS = ['flashLights', 'flashLightsAndHonk', 'setNavigation'];
-const CCI_CONTROL_MODELS = ['PV5'];
-const CCI_CONTROL_COMMANDS = ['start', 'stop', 'lock', 'unlock', 'startCharge', 'stopCharge'];
+const CCI_CONTROL_MODEL = /^pv\s*5/i;
+const CCI_CONTROL_COMMANDS = [
+  'start', 'stop', 'lock', 'unlock', 'startCharge', 'stopCharge', 'setChargeTargets', 'flashLights', 'flashLightsAndHonk',
+  'openWindows', 'closeWindows', 'ventWindows', 'setChargingCurrent', 'setV2LDischargeLimit',
+];
+const CCI_LOGIN_RETRY_MS = 5 * 60 * 1000;
 const STALE_STATUS_REPOLL_MS = 2 * 60 * 1000;
 
 const ENQUEUE_RESULT_TIMEOUT_MS = 8 * 1000;
@@ -353,60 +357,63 @@ class CarDevice extends Homey.Device {
 
   usesCciControl(command) {
     return this.settings.region === 'EU'
-      && CCI_CONTROL_MODELS.includes(this.vehicleConfig?.model)
+      && CCI_CONTROL_MODEL.test(this.vehicleConfig?.model || '')
       && CCI_CONTROL_COMMANDS.includes(command);
   }
 
   async setupCciClient() {
     if (this.cciClient) return;
+    if (this.cciLoginError && Date.now() - this.cciLoginFailedAt < CCI_LOGIN_RETRY_MS) throw this.cciLoginError;
+    const generation = this.queueGeneration;
     const client = createClient({ ...this.clientOptions, region: 'EU_CCI', deviceAuth: undefined });
-    const vehicleConfigs = await client.login();
-    const vehicleConfig = vehicleConfigs.find((vc) => vc.vin === this.settings.vin);
-    if (!vehicleConfig) throw Error(`${this.settings.vin} not found on the CCI server`);
+    let vehicleConfig;
+    try {
+      const vehicleConfigs = await client.login();
+      vehicleConfig = vehicleConfigs.find((vc) => vc.vin === this.settings.vin);
+      if (!vehicleConfig) throw Error(`${this.settings.vin} not found on the CCI server`);
+    } catch (error) {
+      this.cciLoginError = error;
+      this.cciLoginFailedAt = Date.now();
+      throw error;
+    }
+    if (this.destroyed || this.queueGeneration !== generation) throw Error(this.homey.__('error_device_gone'));
+    this.cciLoginError = null;
     this.cciClient = client;
     this.cciVehicleConfig = vehicleConfig;
   }
 
-  async runCciCommand(command, args) {
-    await this.setupCciClient();
-    const vc = this.cciVehicleConfig;
-    let actionId;
-    switch (command) {
-      case 'start': actionId = await this.cciClient.startClimate(vc, args || {}); break;
-      case 'stop': actionId = await this.cciClient.stopClimate(vc); break;
-      case 'lock': actionId = await this.cciClient.lock(vc); break;
-      case 'unlock': actionId = await this.cciClient.unlock(vc); break;
-      case 'startCharge': actionId = await this.cciClient.startCharge(vc); break;
-      case 'stopCharge': actionId = await this.cciClient.stopCharge(vc); break;
-      default: throw Error(this.homey.__('error_unknown_command', { command }));
+  async runCommand(command, args) {
+    if (this.usesCciControl(command)) {
+      await this.setupCciClient();
+      const cciArgs = command === 'start' && Number.isFinite(args?.setTemp) ? { ...args, setTemp: pyFixed1(args.setTemp) } : args;
+      const actionId = await this.dispatchCommand(this.cciClient, this.cciVehicleConfig, command, cciArgs || {});
+      return this.cciClient.impl.GSPA_REMOTE_CONTROL_VERIFIED ? actionId : undefined;
     }
-    return this.cciClient.impl.GSPA_REMOTE_CONTROL_VERIFIED ? actionId : undefined;
+    return this.dispatchCommand(this.client, this.vehicleConfig, command, command === 'start' ? this.climateArgs(args) : args);
   }
 
-  runCommand(command, args) {
-    if (this.usesCciControl(command)) return this.runCciCommand(command, args);
-    const vc = this.vehicleConfig;
+  dispatchCommand(client, vc, command, args) {
     switch (command) {
-      case 'start': return this.client.startClimate(vc, this.climateArgs(args));
-      case 'stop': return this.client.stopClimate(vc);
-      case 'lock': return this.client.lock(vc);
-      case 'unlock': return this.client.unlock(vc);
-      case 'startCharge': return this.client.startCharge(vc);
-      case 'stopCharge': return this.client.stopCharge(vc);
-      case 'setChargeTargets': return this.client.setChargeLimits(vc, args.slow, args.fast);
-      case 'setNavigation': return this.client.setNavigation(vc, args);
-      case 'flashLights': return this.client.startHazardLights(vc);
-      case 'flashLightsAndHonk': return this.client.startHazardLightsAndHorn(vc);
-      case 'openChargePort': return this.client.chargePortAction(vc, CHARGE_PORT_ACTION.OPEN);
-      case 'closeChargePort': return this.client.chargePortAction(vc, CHARGE_PORT_ACTION.CLOSE);
-      case 'openWindows': return this.client.setWindowsState(vc, allWindows(WINDOW_STATE.OPEN));
-      case 'closeWindows': return this.client.setWindowsState(vc, allWindows(WINDOW_STATE.CLOSED));
-      case 'ventWindows': return this.client.setWindowsState(vc, allWindows(WINDOW_STATE.VENTILATION));
-      case 'setChargingCurrent': return this.client.setChargingCurrent(vc, args);
-      case 'setV2LDischargeLimit': return this.client.setVehicleToLoadDischargeLimit(vc, args);
-      case 'enableValetMode': return this.client.valetModeAction(vc, VALET_MODE_ACTION.ACTIVATE);
-      case 'disableValetMode': return this.client.valetModeAction(vc, VALET_MODE_ACTION.DEACTIVATE);
-      case 'scheduleChargingAndClimate': return this.client.scheduleChargingAndClimate(vc, args);
+      case 'start': return client.startClimate(vc, args);
+      case 'stop': return client.stopClimate(vc);
+      case 'lock': return client.lock(vc);
+      case 'unlock': return client.unlock(vc);
+      case 'startCharge': return client.startCharge(vc);
+      case 'stopCharge': return client.stopCharge(vc);
+      case 'setChargeTargets': return client.setChargeLimits(vc, args.slow, args.fast);
+      case 'setNavigation': return client.setNavigation(vc, args);
+      case 'flashLights': return client.startHazardLights(vc);
+      case 'flashLightsAndHonk': return client.startHazardLightsAndHorn(vc);
+      case 'openChargePort': return client.chargePortAction(vc, CHARGE_PORT_ACTION.OPEN);
+      case 'closeChargePort': return client.chargePortAction(vc, CHARGE_PORT_ACTION.CLOSE);
+      case 'openWindows': return client.setWindowsState(vc, allWindows(WINDOW_STATE.OPEN));
+      case 'closeWindows': return client.setWindowsState(vc, allWindows(WINDOW_STATE.CLOSED));
+      case 'ventWindows': return client.setWindowsState(vc, allWindows(WINDOW_STATE.VENTILATION));
+      case 'setChargingCurrent': return client.setChargingCurrent(vc, args);
+      case 'setV2LDischargeLimit': return client.setVehicleToLoadDischargeLimit(vc, args);
+      case 'enableValetMode': return client.valetModeAction(vc, VALET_MODE_ACTION.ACTIVATE);
+      case 'disableValetMode': return client.valetModeAction(vc, VALET_MODE_ACTION.DEACTIVATE);
+      case 'scheduleChargingAndClimate': return client.scheduleChargingAndClimate(vc, args);
       default: return Promise.reject(Error(this.homey.__('error_unknown_command', { command })));
     }
   }
@@ -427,6 +434,7 @@ class CarDevice extends Homey.Device {
     this.client = createClient(options);
     this.cciClient = null;
     this.cciVehicleConfig = null;
+    this.cciLoginError = null;
 
     let vehicleConfigs;
     try {
