@@ -97,5 +97,8 @@
   },
   "2.8.0": {
     "en": "Fixed commands and status for many regions and models. Fixed charging and plug state. Ignore stale location and invalid values."
+  },
+  "2.8.1": {
+    "en": "Fixed login for Australia, New Zealand, India, Brazil and China. Fixed PV5 commands in Europe. Fixed odometer unit."
   }
 }
