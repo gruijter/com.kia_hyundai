@@ -22,9 +22,8 @@ The code carries no inline comments; this file is where the "why" lives.
   - The changelog is shared (18 of 19 entries were identical), edited at root.
 - `.homeyignore` keeps dev material out of the app bundle: `tools/` and `brand/`
   (brand/ holds both brands' artwork; without it the Kia app shipped the Hyundai
-  images, 4 MB of a 7.4 MB bundle), repo docs, and the GSPA cipher tables in
-  `lib/connect/native/gspa/*.json` (only the unused `REGION_EUROPE_CCI` loads
-  them; remove that line when the app starts using GSPA).
+  images, 4 MB of a 7.4 MB bundle), repo docs, and the Genesis GSPA cipher
+  table (the Kia and Hyundai tables are needed for CCI control, see Command queue).
 - `tools/widget-preview/gen.js` draws the widget preview: a simplified car side
   profile and icons in 48x48 boxes centred in their tiles.
 
@@ -114,6 +113,18 @@ The code carries no inline comments; this file is where the "why" lives.
   after a rejected command: then the pre-command status is the truth and must
   undo the optimistic capability value.
 - `runCommand()` is the one dispatcher from queue names to `VehicleManager`.
+- EU PV5 (`CCI_CONTROL_MODEL`, a case-insensitive `PV5` prefix of the legacy
+  `vehicleName`): the legacy EU control endpoints answer `0000` but the car
+  never acts (issue #35, upstream #1317, kia_uvo #2047); the Kia app's GSPA path
+  works. So the `CCI_CONTROL_COMMANDS` go through a second, lazily logged-in
+  `REGION_EUROPE_CCI` client with its own vehicle config (matched by VIN);
+  status stays on the legacy client. These are the commands whose GSPA endpoint
+  is in Kia's `GSPA_VERIFIED_ENDPOINTS`; charge port, valet and schedules
+  (endpoints not verified for Kia) and navigation (no GSPA endpoint) stay on
+  the legacy client. A failed CCI login is not retried for 5 minutes. Kia CCI
+  has `GSPA_REMOTE_CONTROL_VERIFIED: false` (its `checkActionStatus` throws), so
+  those commands return no action id and get a forced follow-up poll instead.
+  The set point goes out as `pyFixed1` (`"22.0"`), as upstream's Python float.
 - Since upstream #1585 the legacy climate command sends steering-wheel and seat
   levels when passed; a 2019 e-Niro rejects that with 5031 even when all are 0
   (live 2026-11-27). Like Home Assistant, they are left out for non-CCS2 cars.
@@ -181,7 +192,8 @@ The code carries no inline comments; this file is where the "why" lives.
   see NAMING.md for what each region delivers.
 - **Units.** Kia/Hyundai tag distances with a unit code: 1 = km, 2/3 = mi,
   0/absent = km. Legacy tags odometer and range per field; CCS2 only has
-  `Drivetrain.FuelSystem.DTE.Unit` (the odometer is assumed to follow it). Range
+  `Drivetrain.FuelSystem.DTE.Unit`. The CCS2 odometer is always km, as upstream
+  (UK reports after 2.8.0 moved every EU car to the CCS2 cached read). Range
   is read before odometer: some UK accounts (e.g. Inster) tag the odometer km
   but range mi, matching the app. `normalizeDistance()` then corrects any field
   whose own tag disagrees. Speed uses the same codes (only 0/1 seen live).

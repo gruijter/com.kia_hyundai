@@ -12,4 +12,4 @@ AGENTS.md
 /CONTRIBUTING.md
 /lib/connect/NAMING.md
 /MAINTENANCE.md
-/lib/connect/native/gspa/*.json
+/lib/connect/native/gspa/genesis_cipher_params.json
