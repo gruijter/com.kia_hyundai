@@ -238,7 +238,9 @@ The code carries no inline comments; this file is where the "why" lives.
 - Non-CCS2 EU cars (cached status read via CCS2, #1564): plug state comes from
   `legacyStatus.evStatus` when its time is at most 1 min older than the CCS2
   `Date`. Their `ConnectorFastening` stayed 0 for hours while charging (e-Niro,
-  live 2026-12-13); the Kia app showed it plugged in.
+  live 2026-12-13); the Kia app showed it plugged in. An older legacy status
+  only keeps CCS2 from turning a plugged car into `plugged_out` (last state
+  kept). Ignored without a numeric `batteryPlugin`.
 - Legacy `batteryPlugin`: 0 none, 1 fast, 2 slow; +2 when not charging. Which
   charge target applies (`chargePlugType`) is read before that rewrite.
 - Trunk, hood, sunroof: absent = closed (otherwise `closed_locked` stays false

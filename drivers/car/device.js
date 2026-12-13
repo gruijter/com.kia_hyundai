@@ -937,8 +937,12 @@ class CarDevice extends Homey.Device {
       }
       const legacy = sts?.legacyStatus;
       const legacyLagMs = serverClockMs(ccs2DateToEuServerTime(sts.Date)) - serverClockMs(legacy?.time);
-      if (legacy?.evStatus && legacyLagMs <= LEGACY_EV_MAX_LAG_MS) {
-        ({ evChargingState, plugType: this.chargePlugType } = legacyChargingState(legacy.evStatus));
+      if (typeof legacy?.evStatus?.batteryPlugin === 'number') {
+        if (legacyLagMs <= LEGACY_EV_MAX_LAG_MS) {
+          ({ evChargingState, plugType: this.chargePlugType } = legacyChargingState(legacy.evStatus));
+        } else if (evChargingState === 'plugged_out' && this.lastStatus?.ev_charging_state) {
+          evChargingState = this.lastStatus.ev_charging_state === 'plugged_out' ? 'plugged_out' : 'plugged_in';
+        }
       }
       let targetTemp = sts?.Cabin?.HVAC?.Row1?.Driver?.Temperature?.Value;
       const targetTempUnit = sts?.Cabin?.HVAC?.Row1?.Driver?.Temperature?.Unit;
@@ -996,10 +1000,10 @@ class CarDevice extends Homey.Device {
       map['measure_battery.health'] = normalizeBatterySoh(sts?.Green?.BatteryManagement?.SoH?.Ratio);
       map.measure_range = refineDteDistance(sts?.Drivetrain?.FuelSystem?.DTE?.Total);
       if (typeof map.measure_range === 'number') map.measure_range = Math.round(map.measure_range * 10) / 10;
-      map.measure_battery = sts?.Green?.BatteryManagement?.BatteryRemain.Ratio;
+      map.measure_battery = sts?.Green?.BatteryManagement?.BatteryRemain?.Ratio;
       map.charge = evChargingState === 'plugged_in_charging';
-      map.charge_target_slow = sts?.Green?.ChargingInformation?.TargetSoC?.Standard.toString();
-      map.charge_target_fast = sts?.Green?.ChargingInformation?.TargetSoC?.Quick.toString();
+      map.charge_target_slow = sts?.Green?.ChargingInformation?.TargetSoC?.Standard?.toString();
+      map.charge_target_fast = sts?.Green?.ChargingInformation?.TargetSoC?.Quick?.toString();
       map.ev_charging_state = evChargingState;
       this.rawReservation = sts?.Green?.Reservation ? { kind: 'ccs2', data: sts.Green.Reservation } : null;
       const ccs2DepartureSlots = this.departureSlots();
