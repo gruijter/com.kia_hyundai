@@ -107,6 +107,11 @@ Smaller deliberate deviations (each reviewed and agreed 2026-11-27):
   the park fix when the live one is older than 10 min; the other fix goes to
   the caller as `altLocation` (`device.js#guardLegacyLocation`). Both live
   reports are in `KiaUvoApiEU.js`.
+- EU cached status of a non-CCS2 car also reads `/status/latest` (upstream
+  dropped it in #1564) and adds its `time` and `evStatus` as `legacyStatus`
+  to the CCS2 tree. Its CCS2 plug fields are unreliable (upstream #1613,
+  #1495; live e-Niro and IONIQ 5 reports 2026-12-11/13). Best-effort: absent
+  when the call fails or has no `evStatus`.
 - CA's `lastStatusDate` time-zone guess is not ported: `device.js` uses the
   status time only as a change marker, never as a time.
 - Each region adds `odometer()` and `getLocation()` where `device.js` needs

@@ -235,6 +235,10 @@ The code carries no inline comments; this file is where the "why" lives.
   unplugged only when the connector lock is idle, or on a Hyundai with no lock
   state; on Kia a plugged idle connector also reads 0. Unknown keeps the last
   plug state (a charge that just ended leaves the cable in).
+- Non-CCS2 EU cars (cached status read via CCS2, #1564): plug state comes from
+  `legacyStatus.evStatus` when its time is at most 1 min older than the CCS2
+  `Date`. Their `ConnectorFastening` stayed 0 for hours while charging (e-Niro,
+  live 2026-12-13); the Kia app showed it plugged in.
 - Legacy `batteryPlugin`: 0 none, 1 fast, 2 slow; +2 when not charging. Which
   charge target applies (`chargePlugType`) is read before that rewrite.
 - Trunk, hood, sunroof: absent = closed (otherwise `closed_locked` stays false

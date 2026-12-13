@@ -75,6 +75,24 @@ function ccs2DateToEuServerTime(date) {
   return `${part.year}${part.month}${part.day}${part.hour}${part.minute}${part.second}`;
 }
 
+const LEGACY_EV_MAX_LAG_MS = 60 * 1000;
+
+function legacyChargingState(evStatus) {
+  const charge = evStatus?.batteryCharge;
+  let charger = evStatus?.batteryPlugin;
+  const plugType = { 1: 'dc', 2: 'ac' }[charger] || null;
+  if (charger && !charge) charger += 2;
+  let evChargingState;
+  if (charger === 1 || charger === 2) {
+    evChargingState = 'plugged_in_charging';
+  } else if (charger === 3 || charger === 4) {
+    evChargingState = 'plugged_in';
+  } else {
+    evChargingState = 'plugged_out';
+  }
+  return { evChargingState, plugType };
+}
+
 function refineDteDistance(value) {
   if (value == null) return undefined;
   if (typeof value !== 'number' || value === 4095 || value < 0 || value > 4094) return null;
@@ -809,18 +827,8 @@ class CarDevice extends Homey.Device {
       sts = { ...status.vehicleStatus };
     }
     if (sts.time) {
-      const charge = sts?.evStatus?.batteryCharge;
-      let charger = sts?.evStatus?.batteryPlugin;
-      this.chargePlugType = { 1: 'dc', 2: 'ac' }[charger] || null;
-      if (charger && !charge) charger += 2;
-      let evChargingState;
-      if (charger === 1 || charger === 2) {
-        evChargingState = 'plugged_in_charging';
-      } else if (charger === 3 || charger === 4) {
-        evChargingState = 'plugged_in';
-      } else {
-        evChargingState = 'plugged_out';
-      }
+      const { evChargingState, plugType } = legacyChargingState(sts?.evStatus);
+      this.chargePlugType = plugType;
       map.climate_control = sts.airCtrlOn;
       map.target_temperature = this.getCapabilityValue('target_temperature');
       if (sts.airCtrlOn) {
@@ -860,7 +868,7 @@ class CarDevice extends Homey.Device {
       map.measure_battery = sts?.evStatus?.batteryStatus;
       map['measure_power.charge'] = null;
       map['meter_power.fuel_economy'] = null;
-      map.charge = charge;
+      map.charge = sts?.evStatus?.batteryCharge;
       const targetSOClist = sts?.evStatus?.reservChargeInfos?.targetSOClist;
       if (targetSOClist) {
         map.charge_target_slow = targetSOClist.find((list) => list.plugType === 1)?.targetSOClevel.toString();
@@ -927,6 +935,11 @@ class CarDevice extends Homey.Device {
       } else if (this.lastStatus?.ev_charging_state) {
         evChargingState = this.lastStatus.ev_charging_state === 'plugged_out' ? 'plugged_out' : 'plugged_in';
       }
+      const legacy = sts?.legacyStatus;
+      const legacyLagMs = serverClockMs(ccs2DateToEuServerTime(sts.Date)) - serverClockMs(legacy?.time);
+      if (legacy?.evStatus && legacyLagMs <= LEGACY_EV_MAX_LAG_MS) {
+        ({ evChargingState, plugType: this.chargePlugType } = legacyChargingState(legacy.evStatus));
+      }
       let targetTemp = sts?.Cabin?.HVAC?.Row1?.Driver?.Temperature?.Value;
       const targetTempUnit = sts?.Cabin?.HVAC?.Row1?.Driver?.Temperature?.Unit;
       if (typeof targetTemp === 'string' && !Number.isNaN(Number(targetTemp))) {
@@ -984,7 +997,7 @@ class CarDevice extends Homey.Device {
       map.measure_range = refineDteDistance(sts?.Drivetrain?.FuelSystem?.DTE?.Total);
       if (typeof map.measure_range === 'number') map.measure_range = Math.round(map.measure_range * 10) / 10;
       map.measure_battery = sts?.Green?.BatteryManagement?.BatteryRemain.Ratio;
-      map.charge = charge;
+      map.charge = evChargingState === 'plugged_in_charging';
       map.charge_target_slow = sts?.Green?.ChargingInformation?.TargetSoC?.Standard.toString();
       map.charge_target_fast = sts?.Green?.ChargingInformation?.TargetSoC?.Quick.toString();
       map.ev_charging_state = evChargingState;
