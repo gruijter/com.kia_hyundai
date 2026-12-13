@@ -107,11 +107,21 @@ Smaller deliberate deviations (each reviewed and agreed 2026-11-27):
   the park fix when the live one is older than 10 min; the other fix goes to
   the caller as `altLocation` (`device.js#guardLegacyLocation`). Both live
   reports are in `KiaUvoApiEU.js`.
+- EU cached status of a non-CCS2 EV/PHEV also reads `/status/latest` (upstream
+  dropped it in #1564), in parallel with `/location/park`, and adds its `time`
+  and `evStatus` as `legacyStatus` to the CCS2 tree. EU `odometer()` reads only
+  `carstatus/latest`. Its CCS2 plug fields are unreliable (upstream #1613,
+  #1495; live e-Niro and IONIQ 5 reports 2026-12-11/13). Best-effort: absent
+  when the call fails or has no `evStatus`.
 - CA's `lastStatusDate` time-zone guess is not ported: `device.js` uses the
   status time only as a change marker, never as a time.
 - Each region adds `odometer()` and `getLocation()` where `device.js` needs
   them (legacy forced refresh has no odometer; legacy status can lack a
   location).
+- Push reconnect (upstream has both bugs): a disconnect during a running
+  reconnect loop continues its backoff instead of restarting at the initial
+  delay (a failed attempt's own error used to reset it to 5 s forever), and a
+  loop cancelled by `stop()` drops the client it rebuilt.
 - `startPush` refreshes the token first: upstream's caller does that every
   update cycle, which this port has no loop for.
 - "Not implemented" and argument errors throw a plain `Error` (JS has no
@@ -258,14 +268,14 @@ mock-tested. Not live-tested.
 
 ## Upstream sync point
 
-Last compared against upstream **master** (commit `94737d1`, v5.5.0). Deliberately not
+Last compared against upstream **master** (commit `125bf82`, v5.5.3). Deliberately not
 ported, with the reason, so the next diff doesn't re-open them:
 
 | Upstream | Why not |
 |---|---|
 | #1314 `svm_image.py` (crop, fisheye dewarp, JPEG encode) | Optional upstream extra (needs Pillow + numpy). In Node it needs a JPEG codec dependency, for a feature the app doesn't use. `svm.js` (#1203/#1310), Hyundai USA `getSvmDetails`/`requestSvmCapture` and GSPA `getSvmDetails` are ported: SVMDetails is a plain camelCase object (`imageBytes` Buffer, `capturedAt` Date); checked against upstream with the same inputs (`zzz_test` scratch). |
 | #1284 / #1305 `GspaApiEU` / `HyundaiCciApiEU` / `KiaCciApiEU`, `REGION_EUROPE_CCI` | Ported. The app uses `EU_CCI` only to send commands for an EU PV5 (see MAINTENANCE.md, Command queue). Everything except upstream's CCS2 `Vehicle` parser (the usual deviation: `updateVehicleWithCachedState` / Hyundai `forceRefreshVehicleState` return the bare CCS2 `Vehicle`; Hyundai reads upstream's `_update_vehicle_extras` on every update and forced refresh — driving info/history for EV/PHEV, software and map version (#1642/#1667), OTA (once until a forced refresh), valet (until it fails), breakdowns — and returns them raw as `gspaExtras`). Kia keeps upstream's gate: only `GSPA_VERIFIED_ENDPOINTS` commands, no action polling. Force refresh (both brands, #1455/#1550) is prewakeup + update-status, then polls stored-status until `lastUpdateTime` is newer. A tree without a Location node gets the GSPA location stored-status merged in as `Location.GeoCoord` (+ `Location.FixTime`, a Date), standing in for upstream's `vehicle.location` (#1331). Upstream's `vehicle.supports.*` (#1379) stays the prototype flags `supportsWindowControl`/`supportsSvm`/`supportsValetMode`. Valet status (#1521) is the raw `_getValetStatus()` plus `GspaApiEU.parseValetMode()`. Brand constants sit on the prototype (`Object.assign`), not in class fields, because the base constructor reads them. The GSPA-only commands have `ApiImpl` stubs and `VehicleManager` wrappers (#1515–#1518); the app doesn't call them. It does call climate, lock, charge, charge targets, charging current, V2L limit, hazard lights and windows (PV5 only). Validation: X-Stamp bit-exact vs upstream vectors (`zzz_test/test-gspa-cipher.js`); read path live-verified 2026-10-19 on Kia e-Niro, Niro, EV3, EV6 and Hyundai Kona Electric, IONIQ 5 (`zzz_test/test-gspa-connect.js`); every command, schedule, PIN/401-retry and error path checked against upstream's Python with HTTP mocked on both sides (`zzz_test/gspa-diff/`; 2026-11-27 against v5.4.4: 132 checks, differences only in message formatting). Read path and CCI refresh re-verified live 2026-11-27 on the same six cars. Commands are not live-tested. |
-| CCS2 / legacy `Vehicle` parser changes (#1458, #1494, #1541, #1547, #1576, #1577, #1581, #1584, #1545, #1609, #1619, #1652, #1574, #1587, #1421, #1626 CA seats, #1582 USA vented windows, #1378 USA tire pressures, #1632 USA enrollment date, `get_last_updated_at`) | Upstream's `Vehicle` parser has no counterpart here (see the structural deviation); the raw status carries these fields unchanged. #1458, #1421, #1609, #1581 and the plug-state logic of #1545/#1584/#1619/#1652 are carried over in `device.js#mapStatus()`; it already counts any truthy `windowOpen` entry (#1582) and reads no seat or per-tire fields. |
+| CCS2 / legacy `Vehicle` parser changes (#1676, #1458, #1494, #1541, #1547, #1576, #1577, #1581, #1584, #1545, #1609, #1619, #1652, #1574, #1587, #1421, #1626 CA seats, #1582 USA vented windows, #1378 USA tire pressures, #1632 USA enrollment date, `get_last_updated_at`) | Upstream's `Vehicle` parser has no counterpart here (see the structural deviation); the raw status carries these fields unchanged. #1458, #1421, #1609, #1581 and the plug-state logic of #1545/#1584/#1619/#1652 are carried over in `device.js#mapStatus()`; it already counts any truthy `windowOpen` entry (#1582) and reads no seat or per-tire fields. |
 | Trip info and driving info shapes | `tripInfo(token, vehicleConfig, dateString, 'month'|'day')` stands in for `update_month_trip_info`/`update_day_trip_info`: Type1 regions and BR return the raw `/tripinfo` resMsg (IN adds the `/tripinfo/detail` answer as `tripDetail` on trips without `tripTime`, #1393, and drops them for Hyundai non-EVs like upstream); Hyundai USA has no such endpoint, so it builds upstream's MonthTripInfo/DayTripInfo (camelCase, incl. #1627/#1634 and the `Vehicle` setter sort) from `evTripDetails`. `drivingInfo` returns both raw `drvhistory` answers; the per-update driving-info read of AU/CN/EU EVs isn't made (nothing reads its result). |
 | #1399 / #1482 / #1483 / #1484 / #1618 Python TLS/SSL-context fixes, #1512 CA timeout, #1648–#1650 log redaction | Python `requests`/OpenSSL specifics; the Node HTTP layer has its own timeout and doesn't log these values. |
 | `ApiImpl.update_geocoded_location` (OpenStreetMap / Google reverse geocoding) | The app has its own reverse geocoding (`lib/nomatim.js`). |
@@ -276,8 +286,12 @@ ported, with the reason, so the next diff doesn't re-open them:
 | #1330 CCI stored-status fields | Only extends upstream's CCS2 `Vehicle` parser (`_update_vehicle_properties_ccs2`), which the CCI port skips (see #1284 above). #1329 (GSPA OTA) and #1380 / #1381 (Kia GSPA commands, granular door endpoints, CCI window control) are ported with #1284, except #1329's `Vehicle.py` fields. |
 | #1357 removal of deprecated `VehicleManager.initialize()`, `disable_vehicle`/`enable_vehicle` | Never existed in the port; the app keeps one manager per device. |
 | #1325 CA typed errors for unexpected shapes | Already covered: `KiaUvoApiCA._checkResponseForErrors` rejects a missing `responseHeader`/`error` with `InvalidAPIResponseError`/`APIError`. |
-| #1332 / #1553 MQTT push: reconnect loop | Ported 1:1, including an upstream quirk: after a reconnect the loop checks `is_connected` right after the asynchronous connect, so it tears a working connection down again at the next backoff step (5 s, 10 s, … up to 300 s). Reproduced with the JS mock (`zzz_test` scratch). Not changed here, to stay aligned. |
 | #1359–#1376 signature/annotation/`otp_handler` refactors | No behaviour change in the port (USA `login` already takes `username, password, pin`). |
+
+Ported 2026-12-13 (v5.5.1–v5.5.3): #1671 push reconnect waits for CONNACK
+(`threading.Event` is the small `ThreadingEvent` class in `mqttPushSession.js`),
+#1668 `raiseForHttpStatus` (async: it reads the body on failure), #1673 AU
+`LO`/`HI` set point and its USA type guard.
 
 Ported 2026-11-27 (were listed here before): #1515–#1518 wrappers, #1358
 `cciAuth.js`, #1335/#1367 Type1 consolidation (`_getStamp`, `_getDeviceId`,

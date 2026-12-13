@@ -100,5 +100,8 @@
   },
   "2.8.1": {
     "en": "Fixed login for Australia, New Zealand, India, Brazil and China. Fixed PV5 commands in Europe. Fixed odometer unit."
+  },
+  "2.8.2": {
+    "en": "Fixed plug state on older EU EVs. Fixed battery alarm on hybrids. Improved live connection stability."
   }
 }

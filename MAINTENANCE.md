@@ -219,7 +219,9 @@ The code carries no inline comments; this file is where the "why" lives.
 - A sleeping car reports `batSoc` 0 with `batState` 1: 0 means "not measured";
   keep the last value or a parked car raises a 12 V alarm.
 - `alarm_bat` covers both batteries; which one tripped is stashed
-  (`batteryAlarmParts`) for the widget.
+  (`batteryAlarmParts`) for the widget. The EV part only counts with a
+  `measure_battery` capability and a numeric value: an HEV can report 0 or
+  null there, which raised a permanent alarm (forum #1186).
 - SoH: 0 and 255 mean "not reported" (upstream #1421). CCS2 DTE: 4095 and
   out-of-range values are no reading (#1609); absent keeps the last value.
 - CCS2 charge power: guarded; `undefined * 1000` = NaN was rejected every poll.
@@ -233,6 +235,12 @@ The code carries no inline comments; this file is where the "why" lives.
   unplugged only when the connector lock is idle, or on a Hyundai with no lock
   state; on Kia a plugged idle connector also reads 0. Unknown keeps the last
   plug state (a charge that just ended leaves the cable in).
+- Non-CCS2 EU cars (cached status read via CCS2, #1564): plug state comes from
+  `legacyStatus.evStatus` when its time is at most 1 min older than the CCS2
+  `Date`. Their `ConnectorFastening` stayed 0 for hours while charging (e-Niro,
+  live 2026-12-13); the Kia app showed it plugged in. An older legacy status
+  only keeps CCS2 from turning a plugged car into `plugged_out` (last state
+  kept). Ignored without a numeric `batteryPlugin`.
 - Legacy `batteryPlugin`: 0 none, 1 fast, 2 slow; +2 when not charging. Which
   charge target applies (`chargePlugType`) is read before that rewrite.
 - Trunk, hood, sunroof: absent = closed (otherwise `closed_locked` stays false
