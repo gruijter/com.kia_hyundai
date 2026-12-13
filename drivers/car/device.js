@@ -875,7 +875,7 @@ class CarDevice extends Homey.Device {
       map['departure_schedule.2'] = !!departureSlots[1]?.enabled;
       this.batteryAlarmParts = [
         ...((typeof bat12V === 'number' && bat12V < this.settings.batteryAlarmLevel) ? ['12v'] : []),
-        ...((sts?.evStatus?.batteryStatus < this.settings.EVbatteryAlarmLevel) ? ['ev'] : []),
+        ...((this.hasCapability('measure_battery') && typeof map.measure_battery === 'number' && map.measure_battery < this.settings.EVbatteryAlarmLevel) ? ['ev'] : []),
       ];
       map['alarm_bat'] = this.batteryAlarmParts.length > 0;
       map.Date = sts.time;
@@ -995,7 +995,7 @@ class CarDevice extends Homey.Device {
       map['departure_schedule.2'] = !!ccs2DepartureSlots[1]?.enabled;
       this.batteryAlarmParts = [
         ...((typeof ccs2Bat12V === 'number' && ccs2Bat12V < this.settings.batteryAlarmLevel) ? ['12v'] : []),
-        ...((map.measure_battery < this.settings.EVbatteryAlarmLevel) ? ['ev'] : []),
+        ...((this.hasCapability('measure_battery') && typeof map.measure_battery === 'number' && map.measure_battery < this.settings.EVbatteryAlarmLevel) ? ['ev'] : []),
       ];
       map['alarm_bat'] = this.batteryAlarmParts.length > 0;
       map.Date = this.settings.region === 'EU' ? (ccs2DateToEuServerTime(sts.Date) ?? sts.Date) : sts.Date;

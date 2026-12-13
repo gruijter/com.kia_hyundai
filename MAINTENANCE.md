@@ -219,7 +219,9 @@ The code carries no inline comments; this file is where the "why" lives.
 - A sleeping car reports `batSoc` 0 with `batState` 1: 0 means "not measured";
   keep the last value or a parked car raises a 12 V alarm.
 - `alarm_bat` covers both batteries; which one tripped is stashed
-  (`batteryAlarmParts`) for the widget.
+  (`batteryAlarmParts`) for the widget. The EV part only counts with a
+  `measure_battery` capability and a numeric value: an HEV can report 0 or
+  null there, which raised a permanent alarm (forum #1186).
 - SoH: 0 and 255 mean "not reported" (upstream #1421). CCS2 DTE: 4095 and
   out-of-range values are no reading (#1609); absent keeps the last value.
 - CCS2 charge power: guarded; `undefined * 1000` = NaN was rejected every poll.
